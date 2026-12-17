@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ReLocate">
+<meta name="theme-color" content="#181717">
+<title>ReLocate</title>
+<style>
+:root{--bg:#181717;--side:#1f1e1e;--card:#262525;--line:#343232;--text:#f5f4f2;--dim:#9b9895;--blue:#4b70cc;--green:#2fb46e;--red:#d0453e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Segoe UI,sans-serif;display:flex;min-height:100dvh}
+nav{width:230px;background:var(--side);border-right:1px solid var(--line);padding:18px 10px;display:flex;flex-direction:column;gap:3px}
+nav b{padding:4px 12px 16px;font-size:17px}
+nav button{all:unset;cursor:pointer;padding:9px 12px;border-radius:9px;color:var(--dim);display:flex;gap:10px;align-items:center}
+nav button:hover{color:var(--text)}
+nav button.on{background:var(--blue);color:#fff}
+main{flex:1;padding:calc(22px + env(safe-area-inset-top)) 22px 60px;max-width:720px;margin:0 auto;width:100%}
+section{display:none}section.on{display:block}
+h1{font-size:26px;margin:0 0 18px}
+h2{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim);margin:26px 12px 8px}
+.card{background:var(--card);border-radius:13px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:13px 15px;min-height:50px}
+.row+.row{border-top:1px solid var(--line)}
+.row .grow{flex:1;min-width:0}
+.row small{display:block;color:var(--dim);font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--dim);flex:none}
+.dot.g{background:var(--green);box-shadow:0 0 0 4px #2fb46e26}
+.dot.r{background:var(--red);box-shadow:0 0 0 4px #d0453e26}
+.switch{all:unset;cursor:pointer;width:51px;height:31px;border-radius:99px;background:#454343;position:relative;flex:none;transition:background .2s}
+.switch:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px #0006}
+.switch.on{background:var(--blue)}.switch.on:after{transform:translateX(20px)}
+.switch:focus-visible,nav button:focus-visible,.btn:focus-visible{outline:2px solid #8fabf0;outline-offset:2px}
+input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px;font-size:16px}
+label.f{display:block;padding:11px 15px 3px;color:var(--dim);font-size:13px}
+.fields{padding:2px 0 14px}.fields input,.fields select{width:calc(100% - 30px);margin:4px 15px}
+.btn{all:unset;box-sizing:border-box;cursor:pointer;display:block;text-align:center;background:var(--blue);color:#fff;border-radius:10px;padding:12px;font-weight:600;margin:8px 15px 15px}
+.btn.quiet{background:#373535}.btn.red{background:var(--red)}
+.btn.small{display:inline-block;margin:0;padding:7px 12px;font-size:14px}
+.btn[disabled]{opacity:.45;pointer-events:none}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#f5f4f2;color:#181717;padding:11px 16px;border-radius:12px;font-size:14px;max-width:90vw;display:none;z-index:9}
+details+details{border-top:1px solid var(--line)}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+.empty{padding:18px 15px;color:var(--dim)}
+ol.steps{margin:0;padding:14px 18px 14px 38px}ol.steps li{margin:8px 0}
+code{background:var(--bg);padding:1px 5px;border-radius:5px;font-size:14px}
+@media(max-width:700px){body{display:block}
+ nav{width:auto;flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 8px 8px;position:sticky;top:0;z-index:5;scrollbar-width:none}
+ nav b{display:none}nav button{padding:8px 12px;white-space:nowrap;font-size:15px}nav button i{display:none}
+ main{padding:18px 14px 70px}}
+</style>
+<nav id="nav"><b>ReLocate</b>
+ <button class="on" data-s="overview"><i>◉</i>Overview</button>
+ <button data-s="route"><i>➤</i>Directions</button>
+ <button data-s="schedule"><i>◷</i>Scheduled</button>
+ <button data-s="history"><i>≡</i>History</button>
+ <button data-s="places"><i>★</i>Places</button>
+ <button data-s="tools"><i>⚒</i>Tools</button>
+ <button data-s="alerts"><i>◔</i>Notifications</button>
+ <button data-s="tests"><i>✓</i>Tests</button>
+ <button data-s="limits"><i>!</i>Limitations</button>
+</nav>
+<main>
+<section id="overview" class="on">
+ <h1>Overview</h1>
+ <div class="card">
+  <div class="row"><button class="switch" id="power" aria-label="Fake location"></button>
+   <div class="grow"><span id="state">Checking…</span><small id="detail"></small></div><span class="dot" id="dot"></span></div>
+  <div class="row"><div class="grow">iPhone connection<small id="conn">Not checked yet</small></div><button class="btn quiet small" id="check">Check</button></div>
+ </div>
+ <h2>Set a location</h2>
+ <div class="card fields" id="setform">
+  <label class="f" for="where">Where (saved place, or coordinates from Maps)</label>
+  <input id="where" placeholder="home   or   30.2672, -97.7431" list="placelist" autocapitalize="off">
+  <label class="f" for="label">Name in your notifications</label>
+  <input id="label" placeholder="Home">
+  <label class="f" for="hours">How long</label>
+  <select id="hours"><option value="0">Until I turn it off</option><option value="1">1 hour</option><option value="3" selected>3 hours</option><option value="8">8 hours</option><option value="13">13 hours</option><option value="24">24 hours</option></select>
+  <label class="f" for="wander">Movement</label>
+  <select id="wander"><option value="0">Stay still</option><option value="10">Wander 10 m</option><option value="40">Wander 40 m</option><option value="100">Wander 100 m</option></select>
+  <button class="btn" id="go">Put me here</button>
+ </div>
+</section>
+<section id="route">
+ <h1>Directions</h1>
+ <div class="card" id="current"></div>
+ <h2>Drive somewhere</h2>
+ <div class="card fields">
+  <label class="f" for="from">From (leave empty to start at the current pin)</label>
+  <input id="from" placeholder="Current pin" list="placelist" autocapitalize="off">
+  <label class="f" for="to">To</label>
+  <input id="to" placeholder="school   or   30.2672, -97.7431" list="placelist" autocapitalize="off">
+  <label class="f" for="dhours">Stay after arriving</label>
+  <select id="dhours"><option value="0">Until I turn it off</option><option value="1">1 hour</option><option value="3" selected>3 hours</option><option value="8">8 hours</option></select>
+  <button class="btn" id="drive">Start driving</button>
+ </div>
+ <h2>How it drives</h2>
+ <div class="card">
+  <div class="row"><div class="grow">Neighborhood streets</div>about 20 mph</div>
+  <div class="row"><div class="grow">Normal roads</div>about 45 mph</div>
+  <div class="row"><div class="grow">Highways</div>about 75 mph</div>
+  <div class="row"><div class="grow">Turns and red lights</div>slows, sometimes stops</div>
+ </div>
+</section>
+<section id="schedule">
+ <h1>Scheduled</h1>
+ <div class="card" id="sched"></div>
+ <h2>Plan a whole day</h2>
+ <div class="card"><div class="row"><div class="grow">Tell ChatGPT or Claude in one message:<small>“Keep me at home for 13 hours, then drive me to the convention center for 8 hours, then drive me home and stay until I say so.”</small></div></div></div>
+</section>
+<section id="history"><h1>History</h1><div class="card" id="histrows"></div></section>
+<section id="places">
+ <h1>Places</h1>
+ <div class="card" id="placerows"></div>
+ <h2>Add a place</h2>
+ <div class="card fields">
+  <label class="f" for="pname">Name</label><input id="pname" placeholder="school" autocapitalize="off">
+  <label class="f" for="pcoord">Coordinates from Maps</label><input id="pcoord" placeholder="30.2672, -97.7431">
+  <button class="btn" id="psave">Save place</button>
+ </div>
+</section>
+<section id="tools"><h1>Tools available</h1><div class="card" id="toolrows"></div></section>
+<section id="alerts">
+ <h1>Notifications</h1>
+ <div class="card">
+  <div class="row"><div class="grow">Fake location turns on or changes<small>Where, until what time</small></div></div>
+  <div class="row"><div class="grow">A drive starts or arrives<small>Miles and arrival time</small></div></div>
+  <div class="row"><div class="grow">It switches back to your real location</div></div>
+  <div class="row"><div class="grow">Something goes wrong<small>Connection dropped, or it couldn’t turn off, with what to do</small></div></div>
+ </div>
+ <h2>Turn them on</h2>
+ <div class="card"><ol class="steps">
+  <li>Install the free <b>ntfy</b> app from the App Store and allow notifications.</li>
+  <li>Make up a long random topic name. It works like a password.</li>
+  <li>On your server, put <code>https://ntfy.sh/your-topic</code> in a file and point <code>LOCATION_BENCH_NTFY_FILE</code> at it, then restart.</li>
+  <li>In ntfy, tap <b>+</b>, enter the same topic and tap <b>Subscribe</b>.</li>
+ </ol></div>
+ <h2>Not getting them?</h2>
+ <div class="card"><div class="row"><div class="grow">iPhone Settings → Notifications → ntfy → Allow. Check that a Focus mode isn’t hiding them.</div></div></div>
+</section>
+<section id="tests">
+ <h1>Tests</h1>
+ <div class="card" id="testrows"></div>
+ <h2>Tap a test for the steps. Check it off when it passes.</h2>
+</section>
+<section id="limits">
+ <h1>Current limitations</h1>
+ <div class="card">
+  <div class="row"><div class="grow">Starting needs Wi-Fi<small>Phone unlocked, on Wi-Fi, Tailscale on. Once it’s on you can leave, and changes work over the open connection.</small></div></div>
+  <div class="row"><div class="grow">If the phone dies or restarts<small>Your real location comes back. A dead iPhone can still be found through nearby Apple devices.</small></div></div>
+  <div class="row"><div class="grow">Long sessions are unproven<small>Switching to cellular worked in short tests. You get an alert if a drop is detected, but detection isn’t guaranteed.</small></div></div>
+  <div class="row"><div class="grow">Emergency calls<small>911 may get the fake location. Say your address out loud.</small></div></div>
+  <div class="row"><div class="grow">Other things still show where you are<small>Watch, iPad, Mac, AirTags and your IP address.</small></div></div>
+  <div class="row"><div class="grow">Driving has no live traffic<small>Typical speeds on real roads, from OpenStreetMap.</small></div></div>
+  <div class="row"><div class="grow">The blue circle in Maps<small>Its size can’t be changed. Use wander instead.</small></div></div>
+ </div>
+</section>
+</main>
+<datalist id="placelist"></datalist>
+<div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id);
+const api=location.pathname.replace(/\/+$/,'')+'/mcp';
+let status={phase:'off'},places={},busy=false,timer;
+async function rpc(method,params){
+  const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-ReLocate-Client':'app'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  if(!r.ok) throw new Error('Server answered '+r.status);
+  return (await r.json()).result;
+}
+async function call(name,args={}){
+  const res=await rpc('tools/call',{name,arguments:args}), t=res.content[0].text;
+  if(res.isError) throw new Error(t);
+  return JSON.parse(t);
+}
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(timer);timer=setTimeout(()=>t.style.display='none',5000)}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function row(title,sub,action){const r=el('div','row'),g=el('div','grow',title);if(sub)g.append(el('small','',sub));r.append(g);if(action)r.append(action);return r}
+function render(){
+  const s=status,on=s.phase==='on';
+  $('power').classList.toggle('on',on);
+  $('dot').className='dot'+(on&&!s.warning?' g':s.warning?' r':'');
+  $('state').textContent=on?(s.driving?'Driving to '+s.driving.to:'Fake location is on'):s.phase==='off'||s.phase==='failed_to_start'?'Showing your real location':s.phase.replace(/_/g,' ');
+  let d='';
+  if(on) d=s.until_turned_off?'Until you turn it off':s.minutes_left!==undefined?Math.floor(s.minutes_left/60)+' hr '+s.minutes_left%60+' min left':'';
+  $('detail').textContent=s.warning||d;
+  const c=$('current');c.replaceChildren();
+  if(s.driving) c.append(row('Driving to '+s.driving.to,'Arrives in about '+s.driving.arrives_in_minutes+' min'));
+  else if(on) c.append(row('Not driving right now',s.latitude!==undefined?'Pinned at '+s.latitude+', '+s.longitude:''));
+  else c.append(el('div','empty','No location or route is active.'));
+  const q=$('sched');q.replaceChildren();
+  if(on&&s.schedule&&s.schedule.length) s.schedule.forEach((x,i)=>q.append(row(x)));
+  else q.append(el('div','empty','Nothing scheduled.'));
+}
+function renderPlaces(){
+  const p=$('placerows'),dl=$('placelist');p.replaceChildren();dl.replaceChildren();
+  const names=Object.keys(places).sort();
+  if(!names.length) p.append(el('div','empty','No saved places yet.'));
+  names.forEach(n=>{const b=el('button','btn quiet small','Delete');
+    b.onclick=()=>confirm('Delete “'+n+'”?')&&act(()=>call('delete_place',{name:n}).then(loadPlaces));
+    p.append(row(n,places[n].latitude+', '+places[n].longitude,b));
+    const o=el('option');o.value=n;dl.append(o)});
+}
+async function refresh(){try{status=await call('status');render()}catch(e){$('state').textContent='Can’t reach the server'}}
+async function loadHistory(){
+  const h=$('histrows'),r=(await call('history',{limit:50})).recent;h.replaceChildren();
+  if(!r.length) h.append(el('div','empty','Nothing yet.'));
+  r.reverse().forEach(x=>h.append(row(x.what.replace(/_/g,' '),
+    new Date(x.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' · '+x.from+(x.failed?' · failed: '+x.failed:x.details?' · '+x.details:''))));
+}
+async function loadPlaces(){places=(await call('list_places')).places;renderPlaces()}
+async function act(fn,done){
+  if(busy)return;busy=true;document.querySelectorAll('.btn').forEach(b=>b.setAttribute('disabled',''));
+  try{const r=await fn();toast((r&&r.warning)||done||'Done')}catch(e){toast(e.message)}
+  busy=false;document.querySelectorAll('.btn').forEach(b=>b.removeAttribute('disabled'));refresh();
+}
+function point(text,prefix=''){
+  const v=text.trim(); if(!v) return {};
+  const m=v.replace(/\u2212/g,'-').match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+  return m?{[prefix+'latitude']:+m[1],[prefix+'longitude']:+m[2]}:{[prefix+'place']:v};
+}
+function stay(id){const h=+$(id).value;return h?{hours:h}:{until_turned_off:true}}
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#nav button,section').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');$(b.dataset.s).classList.add('on');
+  if(b.dataset.s==='history') loadHistory().catch(e=>toast(e.message));
+});
+$('power').onclick=()=>{
+  if(status.phase==='off'||status.phase==='failed_to_start'){$('where').focus();toast('Pick a place below, then tap Put me here');return}
+  if(confirm('Turn the fake location off and show your real location?')) act(()=>call('turn_off'),'Back to your real location');
+};
+$('check').onclick=async()=>{$('conn').textContent='Checking…';
+  try{const r=await call('check_connection');$('conn').textContent=r.can_start_now?'Ready':r.reason}catch(e){$('conn').textContent=e.message}};
+$('go').onclick=()=>{
+  if(!$('where').value.trim()) return toast('Enter a place or coordinates first');
+  const a={...point($('where').value),...stay('hours'),wander_meters:+$('wander').value};
+  if($('label').value.trim()) a.label=$('label').value.trim();
+  act(()=>call('set_location',a),'Location set');
+};
+$('drive').onclick=()=>{
+  if(!$('to').value.trim()) return toast('Enter where to drive to');
+  act(()=>call('drive',{...point($('from').value,'from_'),...point($('to').value,'to_'),...stay('dhours')}),'Driving');
+};
+$('psave').onclick=()=>{
+  const p=point($('pcoord').value);
+  if(!$('pname').value.trim()||p.latitude===undefined) return toast('Enter a name and coordinates like 30.2672, -97.7431');
+  act(()=>call('save_place',{name:$('pname').value,...p}).then(loadPlaces),'Saved');
+};
+const TESTS=[
+ ['Can it reach my phone?','At home, on Wi-Fi',['Unlock your iPhone and turn Tailscale on.','Open Overview and tap Check.'],'It says Ready.'],
+ ['Set and undo','At home, on Wi-Fi',['Put yourself somewhere obvious for 1 hour.','Open Maps and look at the blue dot.','Turn the switch off, then reopen Maps.'],'The dot jumps away, then comes back.'],
+ ['Wi-Fi to cellular','When you can leave Wi-Fi',['Start a fake location while on Wi-Fi.','Turn Wi-Fi off in Settings. Leave Tailscale on.','Wait 10 minutes, then open Maps.'],'The dot is still at the fake spot.'],
+ ['Cellular to another Wi-Fi','Near a second network',['With a fake location on and on cellular, join a different Wi-Fi.','Wait 2 minutes, then open Maps.'],'The dot is still at the fake spot.'],
+ ['Move it while on cellular','On cellular, location already on',['Set a different location from this app or ChatGPT.','Open Maps.'],'The dot moves without you going back on Wi-Fi.'],
+ ['Turn off while on cellular','On cellular, location on',['Turn the switch off.','Reopen Maps.'],'Your real location is back and you get a notification. If not, get on Wi-Fi and try again.'],
+ ['Short drive','Location on',['Open Directions and drive somewhere 2 miles away.','Watch Maps.'],'The dot follows roads and you get an Arrived notification.'],
+ ['Scheduled day','Location on or at home',['Ask ChatGPT: keep me here 5 minutes, then drive me to a place 1 mile away and stay 5 minutes.','Leave it alone.'],'You get Driving and Arrived notifications without touching anything.'],
+ ['Long stay','Overnight, phone charging',['Set a location for 13 hours.','Check Maps in the morning.'],'Still there, or you got a DROPPED notification.'],
+ ['Phone restart','At home',['With a fake location on, restart the iPhone.','Unlock it and open Maps.'],'Your real location is back. Set it again if you want.']];
+let passed={};try{passed=JSON.parse(localStorage.getItem('relocate-tests'))||{}}catch(e){}
+TESTS.forEach(([name,when,steps,pass])=>{
+ const d=el('details'),sm=el('summary','row'),g=el('div','grow',name),dot=el('span','dot'+(passed[name]?' g':''));
+ g.append(el('small','',when));sm.append(g,dot);
+ const ol=el('ol','steps');steps.forEach(x=>ol.append(el('li','',x)));
+ const b=el('button','btn quiet');const paint=()=>{b.textContent=passed[name]?'Passed. Tap to reset':'Mark as passed';dot.className='dot'+(passed[name]?' g':'')};
+ b.onclick=()=>{passed[name]=!passed[name];try{localStorage.setItem('relocate-tests',JSON.stringify(passed))}catch(e){}paint()};paint();
+ d.append(sm,ol,el('div','empty','Passes if: '+pass),b);$('testrows').append(d);
+});
+rpc('tools/list',{}).then(r=>r.tools.forEach(t=>$('toolrows').append(row(t.name.replace(/_/g,' '),t.description)))).catch(()=>{});
+loadPlaces().catch(()=>{});refresh();setInterval(()=>document.hidden||refresh(),10000);
+</script>
+</html>

@@ -14,20 +14,30 @@ import signal
 import subprocess
 import sys
 import time
+import threading
+import urllib.parse
+import urllib.request
 import uuid
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 STATE_DIR = Path(os.environ.get("LOCATION_BENCH_STATE", Path.home() / ".local/state/location-bench-mcp"))
 HELPER = os.environ.get("LOCATION_BENCH_HELPER", "pymobiledevice3")
-READY = "Press Ctrl+C to send a SIGINT"
-# `play` prints this only after its first point has been accepted by the phone.
-READY_PLAY = "waiting for"
+# The runner prints this only after the phone has accepted the first point.
+READY = "waiting for"
+RUNNER = Path(__file__).resolve().with_name("location_runner.py")
+PYTHON = os.environ.get("LOCATION_BENCH_PYTHON") or str(Path(shutil.which(HELPER) or HELPER).parent / "python")
+ROUTER = os.environ.get("LOCATION_BENCH_ROUTER", "https://router.project-osrm.org")
+OVERPASS = os.environ.get("LOCATION_BENCH_OVERPASS", "https://overpass-api.de/api/interpreter")
 MAX_WANDER_M = 2000
 MAX_OFFSET_M = 5000
 TIMEOUT = float(os.environ.get("LOCATION_BENCH_TIMEOUT", "25"))
 RETRY = float(os.environ.get("LOCATION_BENCH_RETRY", "20"))
 MAX_HOURS = 72
+# "Until I say so": far enough away that only turn_off ends it.
+FOREVER = 10 * 365 * 86400
+MAX_STOPS = 12
 # Set on an always-on host: every session goes to this address, whatever the client asks for.
 FIXED_ADDRESS = os.environ.get("LOCATION_BENCH_ADDRESS")
 STALE_MS = 90_000
@@ -154,15 +164,177 @@ def wander_path(radius, seconds, rng):
         t += rng.randint(8, 20)
 
 
-def write_gpx(path, latitude, longitude, radius, seconds):
+def write_track(points):
+    """Atomically replace the track the runner follows. points: (seconds_from_now, lat, lon)."""
     start = time.time()
-    with open(path, "w") as f:
+    tmp = STATE_DIR / f"route.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
         f.write('<?xml version="1.0"?><gpx version="1.1" creator="location-bench"><trk><trkseg>\n')
-        for t, east, north in wander_path(radius, seconds, random.Random()):
-            lat, lon = shift(latitude, longitude, east, north)
-            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start + t))
+        for t, lat, lon in points:
+            at = start + t
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at)) + f".{int(at % 1 * 1000):03d}Z"
             f.write(f'<trkpt lat="{lat:.6f}" lon="{lon:.6f}"><time>{stamp}</time></trkpt>\n')
         f.write("</trkseg></trk></gpx>\n")
+    os.replace(tmp, STATE_DIR / "route.gpx")
+
+
+def hold_points(latitude, longitude, radius, seconds, start=0):
+    if not radius:
+        return [(start, latitude, longitude)]
+    return [(start + t, *shift(latitude, longitude, east, north))
+            for t, east, north in wander_path(radius, seconds, random.Random())]
+
+
+def read_plan():
+    try:
+        return json.loads((STATE_DIR / "plan.json").read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def write_plan(plan):
+    tmp = STATE_DIR / f"plan.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(plan))
+    os.replace(tmp, STATE_DIR / "plan.json")
+
+
+def remember(source, what, **details):
+    """Append to the owner's history, which assistants read before acting. Never raises."""
+    try:
+        path = STATE_DIR / "history.jsonl"
+        if path.exists() and path.stat().st_size > 1_000_000:
+            os.replace(path, STATE_DIR / "history.1.jsonl")
+        with open(path, "a") as f:
+            f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                                "from": source, "what": what, **details}) + "\n")
+    except Exception:
+        pass
+
+
+def history(limit=30):
+    entries = []
+    for name in ("history.1.jsonl", "history.jsonl"):
+        try:
+            for line in (STATE_DIR / name).read_text().splitlines():
+                try:
+                    entries.append(json.loads(line))
+                except ValueError:
+                    pass
+        except FileNotFoundError:
+            pass
+    return {"now": describe(read_state()), "time_now": clock(time.time()), "recent": entries[-limit:]}
+
+
+def notify(title, message):
+    """Push to the owner's phone, if LOCATION_BENCH_NTFY_FILE holds an ntfy topic URL. Never raises."""
+    remember("server", title, details=message)
+    path = os.environ.get("LOCATION_BENCH_NTFY_FILE")
+    if not path:
+        return
+    try:
+        req = urllib.request.Request(Path(path).read_text().strip(), data=message.encode(),
+                                     headers={"Title": title, "Priority": "4"})
+        urllib.request.urlopen(req, timeout=10).close()
+    except Exception as exc:
+        print(f"notify failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+
+
+def how_long(seconds):
+    minutes = max(1, round(seconds / 60))
+    hours, minutes = divmod(minutes, 60)
+    return " ".join(x for x in (f"{hours} hr" if hours else "", f"{minutes} min" if minutes else "") if x)
+
+
+def clock(t):
+    """A time of day the owner can read, in LOCATION_BENCH_TZ if set."""
+    zone = None
+    name = os.environ.get("LOCATION_BENCH_TZ")
+    if name:
+        try:
+            from zoneinfo import ZoneInfo
+            zone = ZoneInfo(name)
+        except Exception:
+            pass
+    when, now = datetime.fromtimestamp(t, zone), datetime.now(zone)
+    text = when.strftime("%I:%M %p").lstrip("0")
+    return text if when.date() == now.date() else text + when.strftime(" %a %b ") + str(when.day)
+
+
+def describe_stops(plan):
+    lines = []
+    for stop in plan.get("stops", []):
+        line = stop["label"]
+        if stop.get("miles") is not None:
+            line = f"Drive {clock(stop['leave_at'])} to {clock(stop['arrive_at'])} ({stop['miles']} mi) to {line}"
+        else:
+            line = f"At {line} from {clock(stop['arrive_at'])}"
+        line += ", stay until you turn it off" if stop["until"] - time.time() > FOREVER / 2 else f", stay until {clock(stop['until'])}"
+        lines.append(line)
+    return lines
+
+
+def announce(plan, changed):
+    """No coordinates: the push goes through a third-party service. Labels are whatever the assistant called the stop."""
+    lines = describe_stops(plan)
+    if plan["until"] - time.time() > FOREVER / 2:
+        lines.append("Ends: only when you say turn it off.")
+    else:
+        lines.append(f"Ends: {clock(plan['until'])} ({how_long(plan['until'] - time.time())} from now), then back to your real location.")
+    stops = plan.get("stops", [])
+    if len(stops) > 1:
+        title = f"Fake day scheduled: {len(stops)} stops"
+    elif stops and stops[0].get("miles") is not None:
+        title = f"Fake drive started to {stops[0]['label']}"
+    else:
+        title = "Location changed" if changed else "Fake location on"
+        if stops:
+            title += f": {stops[0]['label']}"
+    notify(title, "\n".join(lines))
+
+
+def due_events(plan):
+    """(time, title, message) for everything that happens later in a plan without anyone asking."""
+    events = []
+    for i, stop in enumerate(plan.get("stops", [])):
+        stay = "until you turn it off" if stop["until"] - stop["arrive_at"] > FOREVER / 2 else f"until {clock(stop['until'])}"
+        if stop.get("miles") is not None:
+            if i:
+                events.append((stop["leave_at"], f"Driving to {stop['label']}",
+                               f"Left at {clock(stop['leave_at'])}. {stop['miles']} mi, arriving about {clock(stop['arrive_at'])}."))
+            events.append((stop["arrive_at"], f"Arrived at {stop['label']}", f"Arrived {clock(stop['arrive_at'])}. Staying {stay}."))
+        elif i:
+            events.append((stop["arrive_at"], f"Moved to {stop['label']}", f"Since {clock(stop['arrive_at'])}. Staying {stay}."))
+    return events
+
+
+def send_due_events():
+    """Push anything in the current plan that has come due. Each event is sent once."""
+    plan = read_plan()
+    if not plan.get("id") or read_state().get("phase") != "on" or not worker_alive():
+        return
+    path = STATE_DIR / "events-sent.json"
+    try:
+        done = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        done = {}
+    sent = done["sent"] if done.get("id") == plan["id"] else []
+    now = time.time()
+    for n, (at, title, message) in enumerate(due_events(plan)):
+        if n not in sent and at <= now:
+            sent.append(n)
+            tmp = STATE_DIR / "events-sent.tmp"
+            tmp.write_text(json.dumps({"id": plan["id"], "sent": sent}))
+            os.replace(tmp, path)
+            notify(title, message)
+
+
+def watch_events():
+    while True:
+        try:
+            send_due_events()
+        except Exception as exc:
+            print(f"event check failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+        time.sleep(10)
 
 
 def worker(session_id):
@@ -181,39 +353,46 @@ def worker(session_id):
         state.update(kw)
         write_state(state)
 
+    def dropped():
+        update(phase="dropped")
+        notify("Fake location DROPPED", f"Noticed at {clock(time.time())}. The server lost its connection to your iPhone, "
+               "so it may be showing your REAL location right now.\nTo fix: unlock the phone, get on Wi-Fi, check Tailscale is on, "
+               "say turn it off, then set the location again.")
+
     log_path = STATE_DIR / "helper.log"
     proc = None
     try:
-        ready = READY
-        action = ["set", *conn, "--", str(state["latitude"]), str(state["longitude"])]
-        if state.get("wander_meters"):
-            gpx = STATE_DIR / "route.gpx"
-            write_gpx(gpx, state["latitude"], state["longitude"], state["wander_meters"],
-                      state["until"] - time.time() + 600)
-            ready, action = READY_PLAY, ["play", *conn, str(gpx)]
         with open(log_path, "w") as log:
             proc = subprocess.Popen(
-                [HELPER, "developer", "dvt", "simulate-location", *action],
+                [PYTHON, str(RUNNER), "developer", "dvt", "simulate-location", "play", *conn,
+                 str(STATE_DIR / "route.gpx")],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                 env=device_env(state.get("udid")))
         update(helper_pid=proc.pid)
         deadline = time.time() + TIMEOUT
         while time.time() < deadline and proc.poll() is None and not stop.exists():
-            if ready in log_path.read_text(errors="replace"):
+            if READY in log_path.read_text(errors="replace"):
                 update(phase="on")
                 break
             time.sleep(0.2)
         if state["phase"] == "on":
             # Wall clock, so time spent asleep still counts toward the timer.
             next_check, bad = time.time() + 30, 0
-            while time.time() < state["until"] and not stop.exists():
+            while not stop.exists():
+                if time.time() >= read_plan()["until"]:
+                    # Re-check under the lock: a new destination may be extending the timer right now.
+                    with open(STATE_DIR / "plan.lock", "a") as guard:
+                        fcntl.flock(guard, fcntl.LOCK_EX)
+                        if time.time() >= read_plan()["until"]:
+                            update(phase="turning_off")
+                            break
                 if proc.poll() is not None and state["phase"] != "dropped":
-                    update(phase="dropped")
+                    dropped()
                 if state["phase"] == "on" and time.time() >= next_check:
                     next_check = time.time() + 30
                     bad = bad + 1 if session_healthy(proc.pid) is False else 0
                     if bad >= 2:
-                        update(phase="dropped")
+                        dropped()
                 time.sleep(0.5)
         else:
             update(phase="failed_to_start")
@@ -222,25 +401,46 @@ def worker(session_id):
             end_process(proc)
         why = state["phase"]
         update(phase="turning_off", helper_pid=None)
+        warned = False
         while not clear(state):
             update(phase="cannot_reach_phone_to_turn_off")
             if why == "failed_to_start":
                 break
+            if not warned:
+                warned = True
+                notify("Couldn't confirm turn-off", f"At {clock(time.time())} I tried to turn the fake location off but can't reach your iPhone.\n"
+                       "Unlock it, get on Wi-Fi with Tailscale on. I retry by myself and will message you when it works.")
             time.sleep(RETRY)
         else:
             update(phase="failed_to_start" if why == "failed_to_start" else "off", needs_restore=False)
+            if warned or why != "failed_to_start":
+                notify("Back to your real location", f"The fake location was turned off at {clock(time.time())}. Your iPhone accepted it. "
+                       "If Maps still shows the old spot, close and reopen Maps.")
         stop.unlink(missing_ok=True)
         if awake:
             awake.terminate()
 
 
 def describe(state):
-    out = {k: state[k] for k in ("phase", "latitude", "longitude", "wander_meters", "needs_restore") if k in state}
+    out = {k: state[k] for k in ("phase", "needs_restore") if k in state}
+    plan = read_plan() if state.get("session_id") else {}
+    out.update({k: plan[k] for k in ("latitude", "longitude", "wander_meters") if k in plan})
     alive = worker_alive()
     if state.get("needs_restore") and not alive:
         out["warning"] = "No session is holding this. A fake location may still be set: call turn_off."
-    if state.get("phase") == "on" and alive:
-        out["minutes_left"] = max(0, round((state["until"] - time.time()) / 60))
+    if state.get("phase") == "on" and alive and "until" in plan:
+        now = time.time()
+        if plan["until"] - now > FOREVER / 2:
+            out["until_turned_off"] = True
+        else:
+            out["minutes_left"] = max(0, round((plan["until"] - now) / 60))
+        for stop in plan.get("stops", []):
+            if stop.get("miles") is not None and stop["leave_at"] <= now < stop["arrive_at"]:
+                out["driving"] = {"to": stop["label"], "arrives_in_minutes": max(1, round((stop["arrive_at"] - now) / 60))}
+        if plan.get("stops"):
+            out["schedule"] = describe_stops(plan)
+        elif plan.get("arrive_at", 0) > now:
+            out["driving"] = {"to": "the destination", "arrives_in_minutes": max(1, round((plan["arrive_at"] - now) / 60))}
         out["note"] = ("The phone accepted the location. A dropped connection is not always detected; "
                        "only Find My on another account shows what people see.")
     if state.get("phase") == "cannot_reach_phone_to_turn_off":
@@ -252,26 +452,136 @@ def describe(state):
     return out
 
 
-def set_location(latitude, longitude, hours, route="wifi", address=None, wander_meters=0, offset_meters=0):
+def read_places():
+    try:
+        return json.loads((STATE_DIR / "places.json").read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def check_point(latitude, longitude):
     for value, limit in ((latitude, 90), (longitude, 180)):
         if not math.isfinite(value) or abs(value) > limit:
             raise ValueError("coordinates out of range")
-    if not 0 < hours <= MAX_HOURS:
-        raise ValueError(f"hours must be above 0 and at most {MAX_HOURS}")
+
+
+def resolve(args, prefix=""):
+    """(lat, lon) from a saved place name or explicit coordinates; None if neither was given."""
+    name = args.get(prefix + "place")
+    if name:
+        places = read_places()
+        key = str(name).strip().lower()
+        if key not in places:
+            raise ValueError(f"no saved place called {key!r}. Saved: {', '.join(sorted(places)) or 'none'}")
+        return places[key]["latitude"], places[key]["longitude"]
+    lat, lon = args.get(prefix + "latitude"), args.get(prefix + "longitude")
+    if lat is None and lon is None:
+        return None
+    if lat is None or lon is None:
+        raise ValueError(f"give both {prefix}latitude and {prefix}longitude")
+    check_point(float(lat), float(lon))
+    return float(lat), float(lon)
+
+
+def save_place(name, latitude, longitude):
+    key = str(name).strip().lower()
+    if not 0 < len(key) <= 60:
+        raise ValueError("name must be 1 to 60 characters")
+    check_point(latitude, longitude)
+    with locked("places.lock"):
+        places = read_places()
+        places[key] = {"latitude": latitude, "longitude": longitude}
+        tmp = STATE_DIR / "places.tmp"
+        tmp.write_text(json.dumps(places))
+        os.replace(tmp, STATE_DIR / "places.json")
+    return {"saved": key, "places": places}
+
+
+def delete_place(name):
+    key = str(name).strip().lower()
+    with locked("places.lock"):
+        places = read_places()
+        if places.pop(key, None) is None:
+            raise ValueError(f"no saved place called {key!r}")
+        tmp = STATE_DIR / "places.tmp"
+        tmp.write_text(json.dumps(places))
+        os.replace(tmp, STATE_DIR / "places.json")
+    return {"deleted": key, "places": places}
+
+
+def check_wander(wander_meters):
     if not 0 <= wander_meters <= MAX_WANDER_M:
         raise ValueError(f"wander_meters must be between 0 and {MAX_WANDER_M}")
-    if not 0 <= offset_meters <= MAX_OFFSET_M:
-        raise ValueError(f"offset_meters must be between 0 and {MAX_OFFSET_M}")
-    if offset_meters:
-        distance, angle = offset_meters * random.uniform(0.6, 1), random.uniform(0, 2 * math.pi)
-        latitude, longitude = shift(latitude, longitude, distance * math.cos(angle), distance * math.sin(angle))
-        latitude, longitude = round(latitude, 6), round(longitude, 6)
-    if FIXED_ADDRESS:
-        route, address = "remote", FIXED_ADDRESS
-    conn = route_args(route, address)
+
+
+def stay_seconds(args, last=True):
+    if args.get("until_turned_off"):
+        if not last:
+            raise ValueError("only the last stop can be until_turned_off")
+        return FOREVER
+    hours = args.get("hours")
+    if hours is None:
+        raise ValueError("say how long: hours, or until_turned_off=true")
+    hours = float(hours)
+    if not 0 < hours <= MAX_HOURS:
+        raise ValueError(f"hours must be above 0 and at most {MAX_HOURS}; for longer use until_turned_off=true")
+    return hours * 3600
+
+
+def label_for(args, prefix, fallback):
+    return str(args.get(prefix + "label") or args.get(prefix + "place") or fallback).strip()[:80]
+
+
+def track_version():
+    st = os.stat(STATE_DIR / "route.gpx")
+    return f"{st.st_ino}:{st.st_mtime_ns}"
+
+
+def switch_confirmed(wanted):
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        try:
+            if (STATE_DIR / "ack").read_text() == wanted:
+                return True
+        except FileNotFoundError:
+            pass
+        time.sleep(0.2)
+    return False
+
+
+def off_since(t):
+    try:
+        return float((STATE_DIR / "off_at").read_text()) >= t
+    except FileNotFoundError:
+        return False
+
+
+def begin(points, plan, route, address, asked_at=None, from_session=None):
+    """Play `points` on the phone: over the open session if one is on, otherwise by starting one."""
     with locked("control.lock"):
-        if worker_alive() or read_state().get("needs_restore"):
-            raise ValueError("a location is already set or needs clearing; call turn_off first")
+        state = read_state()
+        if asked_at is not None and (off_since(asked_at) or (from_session and (
+                state.get("session_id") != from_session or state.get("phase") != "on" or not worker_alive()))):
+            raise ValueError("the location was turned off while the route was loading, so the drive was not started.")
+        if worker_alive():
+            if state.get("v") != 2:
+                raise ValueError("this session was started by an older version; call turn_off first")
+            with locked("plan.lock"):
+                state = read_state()
+                if state.get("phase") != "on":
+                    raise ValueError(f"a session exists but is {state.get('phase')}; call turn_off first")
+                write_plan(plan)
+                write_track(points)
+                wanted = track_version()
+            if switch_confirmed(wanted):
+                announce(plan, changed=True)
+                return {**describe(state), "note": "Switched over the existing connection; no reconnect was needed."}
+            return {**describe(state), "warning": "The change was sent but the phone hasn't confirmed it. The connection may have dropped. Check status in a minute."}
+        if state.get("needs_restore"):
+            raise ValueError("an earlier location needs clearing; call turn_off first")
+        if FIXED_ADDRESS:
+            route, address = "remote", FIXED_ADDRESS
+        conn = route_args(route, address)
         allowed = os.environ.get("LOCATION_BENCH_UDID")
         ok, out = helper(["remote", "rsd-info", *conn], allowed if route != "remote" else None)
         if not ok or '"Services"' not in out:
@@ -287,8 +597,9 @@ def set_location(latitude, longitude, hours, route="wifi", address=None, wander_
                 raise ValueError("the device that answered isn't the owner's iPhone. Nothing was changed.")
             udid = found.group(1) if route != "remote" else None
         sid = uuid.uuid4().hex
-        write_state({"phase": "starting", "needs_restore": True, "session_id": sid, "conn": conn, "udid": udid,
-                     "latitude": latitude, "longitude": longitude, "wander_meters": wander_meters, "until": time.time() + hours * 3600})
+        write_plan(plan)
+        write_track(points)
+        write_state({"v": 2, "phase": "starting", "needs_restore": True, "session_id": sid, "conn": conn, "udid": udid})
         subprocess.Popen([sys.executable, __file__, "--worker", sid], start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=open(STATE_DIR / "worker.log", "a"))
@@ -298,11 +609,245 @@ def set_location(latitude, longitude, hours, route="wifi", address=None, wander_
             if state["phase"] not in ("starting", "turning_off"):
                 break
             time.sleep(0.3)
-    return describe(read_state())
+    state = read_state()
+    if state["phase"] == "on":
+        announce(plan, changed=False)
+    return describe(state)
+
+
+def set_location(args):
+    point = resolve(args)
+    if point is None:
+        raise ValueError("give a saved place, or latitude and longitude")
+    latitude, longitude = point
+    stay = stay_seconds(args)
+    wander, offset = float(args.get("wander_meters") or 0), float(args.get("offset_meters") or 0)
+    check_wander(wander)
+    if not 0 <= offset <= MAX_OFFSET_M:
+        raise ValueError(f"offset_meters must be between 0 and {MAX_OFFSET_M}")
+    if offset:
+        distance, angle = offset * random.uniform(0.6, 1), random.uniform(0, 2 * math.pi)
+        latitude, longitude = shift(latitude, longitude, distance * math.cos(angle), distance * math.sin(angle))
+        latitude, longitude = round(latitude, 6), round(longitude, 6)
+    now = time.time()
+    plan = {"id": uuid.uuid4().hex, "latitude": latitude, "longitude": longitude, "wander_meters": wander, "until": now + stay,
+            "stops": [{"label": label_for(args, "", "a pinned spot"), "arrive_at": now, "until": now + stay}]}
+    return begin(hold_points(latitude, longitude, wander, min(stay, 7 * 86400) + 600), plan,
+                 args.get("route", "wifi"), args.get("address"))
+
+
+def fetch_json(url, data=None, timeout=20):
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "location-bench"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def distance_m(a, b):
+    return math.hypot((b[0] - a[0]) * 111_320, (b[1] - a[1]) * 111_320 * math.cos(math.radians(a[0])))
+
+
+def traffic_lights(path):
+    lats, lons = [p[0] for p in path], [p[1] for p in path]
+    query = (f"[out:json][timeout:15];node[highway=traffic_signals]"
+             f"({min(lats) - .002},{min(lons) - .002},{max(lats) + .002},{max(lons) + .002});out;")
+    try:
+        found = fetch_json(OVERPASS, urllib.parse.urlencode({"data": query}).encode())
+        return [(e["lat"], e["lon"]) for e in found["elements"]]
+    except Exception:
+        return None
+
+
+def drive_points(coords, speeds, lights, rng):
+    """Turn a road polyline into (seconds, lat, lon) once a second, with braking, turns and red lights.
+
+    coords: [(lat, lon)], speeds: m/s for each segment between them. Returns (points, stops)."""
+    # Resample to about 5 m so braking and light positions have somewhere to land.
+    path, cap = [coords[0]], []
+    for (a, b), speed in zip(zip(coords, coords[1:]), speeds):
+        n = max(1, math.ceil(distance_m(a, b) / 5))
+        for i in range(1, n + 1):
+            path.append((a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n))
+            cap.append(min(max(speed, 3), 38))
+    seg = [distance_m(a, b) for a, b in zip(path, path[1:])]
+    # Traffic varies every few hundred meters.
+    factor, since = rng.uniform(.88, 1.05), 0
+    limit = []
+    for length, c in zip(seg, cap):
+        since += length
+        if since > 400:
+            factor, since = rng.uniform(.82, 1.07), 0
+        limit.append(c * factor)
+    v = [limit[0]] + [min(x, y) for x, y in zip(limit, limit[1:])] + [limit[-1]]
+    # Slow for real turns, measured over about 15 m either side.
+    for i in range(3, len(path) - 3):
+        k = math.cos(math.radians(path[i][0]))
+        a1 = math.atan2(path[i][0] - path[i - 3][0], (path[i][1] - path[i - 3][1]) * k)
+        a2 = math.atan2(path[i + 3][0] - path[i][0], (path[i + 3][1] - path[i][1]) * k)
+        turn = abs((math.degrees(a2 - a1) + 180) % 360 - 180)
+        if turn > 40:
+            v[i] = min(v[i], 5.5 if turn > 65 else 9)
+    waits = {}
+    if lights is None:  # no map data: assume a possible light every 700 m or so
+        candidates, run = [], 0
+        for i, length in enumerate(seg):
+            run += length
+            if run > 700:
+                candidates.append(i)
+                run = 0
+    else:
+        candidates = []
+        for light in lights:
+            near = min(range(len(path)), key=lambda i: distance_m(path[i], light))
+            if distance_m(path[near], light) < 18:
+                candidates.append(near)
+    last = -10_000
+    for i in sorted(candidates):
+        if i - last < 16 or not 3 < i < len(path) - 3:  # one decision per intersection
+            continue
+        last = i
+        if rng.random() < .45:
+            waits[i] = rng.uniform(8, 48)
+            v[i] = 0.7
+    v[0] = v[-1] = 0.7
+    for i in range(1, len(v)):
+        v[i] = min(v[i], math.sqrt(v[i - 1] ** 2 + 2 * 2.3 * seg[i - 1]))
+    for i in range(len(v) - 2, -1, -1):
+        v[i] = min(v[i], math.sqrt(v[i + 1] ** 2 + 2 * 2.8 * seg[i]))
+    points, t, due = [(0.0, *path[0])], 0.0, 1.0
+    for i, length in enumerate(seg):
+        dt = length / max((v[i] + v[i + 1]) / 2, .5)
+        while due <= t + dt:
+            f = (due - t) / dt
+            points.append((due, path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f))
+            due += 1
+        t += dt
+        wait = waits.get(i + 1)
+        if wait:
+            t += wait
+            points.append((t, *path[i + 1]))
+            due = math.floor(t) + 1
+    points.append((t + .5, *path[-1]))
+    return points, len(waits)
+
+
+# The router's car profile is conservative (15 mph residential, 56 mph motorway). Map its speed for
+# each road (m/s) to how people actually drive it (mph): neighborhoods 20, normal roads 45, highways 75.
+SPEED_MAP = [(3, 10), (6.9, 20), (11.1, 35), (15.3, 45), (18, 50), (23.6, 70), (25, 75), (30, 78)]
+
+
+def road_speed(router_speed):
+    x = min(max(router_speed, SPEED_MAP[0][0]), SPEED_MAP[-1][0])
+    for (x0, y0), (x1, y1) in zip(SPEED_MAP, SPEED_MAP[1:]):
+        if x <= x1:
+            return (y0 + (y1 - y0) * (x - x0) / (x1 - x0)) * 0.44704
+
+
+def road_route(start, end):
+    url = (f"{ROUTER}/route/v1/driving/{start[1]:.6f},{start[0]:.6f};{end[1]:.6f},{end[0]:.6f}"
+           "?overview=full&geometries=geojson&annotations=speed")
+    try:
+        found = fetch_json(url)["routes"][0]
+        coords = [(lat, lon) for lon, lat in found["geometry"]["coordinates"]]
+        speeds = [road_speed(x) for leg in found["legs"] for x in leg["annotation"]["speed"]]
+    except Exception:
+        raise ValueError("couldn't get a driving route between those points. Nothing was changed.") from None
+    if found["distance"] > 500_000:
+        raise ValueError("that drive is over 500 km; pick something shorter. Nothing was changed.")
+    if len(coords) < 2 or len(speeds) != len(coords) - 1:
+        raise ValueError("the route came back empty (are the two points the same?). Nothing was changed.")
+    points, stops = drive_points(coords, speeds, traffic_lights(coords), random.Random())
+    return points, found["distance"], stops
+
+
+def current_pin():
+    plan = read_plan()
+    if read_state().get("phase") != "on" or not worker_alive() or "latitude" not in plan:
+        raise ValueError("no location is on to start from: give a starting place or coordinates")
+    now = time.time()
+    if (not plan.get("stops") and plan.get("arrive_at", 0) > now) or \
+            any(s.get("miles") is not None and s["leave_at"] <= now < s["arrive_at"] for s in plan.get("stops", [])):
+        raise ValueError("a drive is under way right now; give an explicit starting point, or wait until it arrives")
+    point = plan["latitude"], plan["longitude"]
+    for s in plan.get("stops", []):
+        if s["arrive_at"] <= now and "latitude" in s:
+            point = s["latitude"], s["longitude"]
+    return point
+
+
+def build_trip(start, legs, route, address, asked_at, from_session):
+    """legs: [(point, label, stay_seconds, wander, drive?)]. Builds one track covering all of them."""
+    points, stops, t, here, lights, meters = [], [], 0.0, start, 0, 0
+    now = time.time()
+    for point, label, stay, wander, driving in legs:
+        stop = {"label": label}
+        if driving:
+            road, distance, reds = road_route(here, point)
+            stop.update(leave_at=now + t, miles=round(distance / 1609.34, 1))
+            points += [(t + p[0], p[1], p[2]) for p in road]
+            t += road[-1][0]
+            point = road[-1][1], road[-1][2]
+            lights += reds
+            meters += distance
+        stop.update(arrive_at=now + t, until=now + t + stay, latitude=point[0], longitude=point[1])
+        stops.append(stop)
+        delay = 20 if driving and wander else 0
+        hold = hold_points(*point, wander, max(0, min(stay, 7 * 86400) - delay), start=t + delay)
+        points += hold
+        t += stay
+        here = point
+    first = stops[0]
+    plan = {"id": uuid.uuid4().hex, "latitude": first["latitude"], "longitude": first["longitude"],
+            "wander_meters": legs[-1][3], "until": now + t, "stops": stops}
+    result = begin(points, plan, route, address, asked_at, from_session)
+    if meters:
+        result["trip"] = {"miles": round(meters / 1609.34, 1), "red_light_stops": lights}
+    return result
+
+
+def drive(args):
+    stay = stay_seconds(args)
+    wander = float(args.get("wander_meters") or 0)
+    check_wander(wander)
+    end = resolve(args, "to_")
+    if end is None:
+        raise ValueError("say where to drive to: to_place, or to_latitude and to_longitude")
+    asked_at, from_session = time.time(), None
+    start = resolve(args, "from_")
+    if start is None:
+        from_session = read_state().get("session_id")
+        start = current_pin()
+    return build_trip(start, [(end, label_for(args, "to_", "the destination"), stay, wander, True)],
+                      args.get("route", "wifi"), args.get("address"), asked_at, from_session)
+
+
+def plan_day(args):
+    given = args.get("stops")
+    if not isinstance(given, list) or not 1 <= len(given) <= MAX_STOPS:
+        raise ValueError(f"stops must be a list of 1 to {MAX_STOPS} stops")
+    legs = []
+    for n, stop in enumerate(given):
+        if not isinstance(stop, dict):
+            raise ValueError("each stop must be an object")
+        point = resolve(stop)
+        if point is None:
+            raise ValueError(f"stop {n + 1} needs a saved place, or latitude and longitude")
+        wander = float(stop.get("wander_meters") or 0)
+        check_wander(wander)
+        legs.append((point, label_for(stop, "", f"stop {n + 1}"), stay_seconds(stop, last=n == len(given) - 1),
+                     wander, bool(stop.get("drive_there"))))
+    asked_at, from_session = time.time(), None
+    start = legs[0][0]
+    if legs[0][4]:
+        start = resolve(args, "from_")
+        if start is None:
+            from_session = read_state().get("session_id")
+            start = current_pin()
+    return build_trip(start, legs, args.get("route", "wifi"), args.get("address"), asked_at, from_session)
 
 
 def turn_off():
     with locked("control.lock"):
+        (STATE_DIR / "off_at").write_text(str(time.time()))
         state = read_state()
         sid = state.get("session_id")
         if not sid:
@@ -321,6 +866,9 @@ def turn_off():
             state.update(phase="off" if ok else "cannot_reach_phone_to_turn_off",
                          needs_restore=not ok, helper_pid=None)
             write_state(state)
+            if ok:
+                notify("Back to your real location", f"The fake location was turned off at {clock(time.time())}. Your iPhone accepted it. "
+                       "If Maps still shows the old spot, close and reopen Maps.")
         (STATE_DIR / f"stop-{sid}").unlink(missing_ok=True)
         return describe(state)
 
@@ -337,7 +885,7 @@ def check_connection():
     with locked("control.lock"):
         state = read_state()
         if worker_alive() or state.get("needs_restore"):
-            return {"can_start_now": False, "reason": "A session already exists. Call turn_off before starting another.",
+            return {"can_start_now": False, "reason": "A session already exists. If it is on, set_location and drive work over it; otherwise call turn_off.",
                     "current": describe(state)}
         conn = route_args("remote", FIXED_ADDRESS) if FIXED_ADDRESS else route_args("wifi", None)
         allowed = os.environ.get("LOCATION_BENCH_UDID")
@@ -351,26 +899,31 @@ def check_connection():
 INSTRUCTIONS = """This controls the simulated GPS location of the owner's own iPhone.
 
 How to help:
+- FIRST, in every new conversation and before changing anything: call history. It says what is on now and what happened recently, including things the owner did from their app or that a schedule did by itself. Don't rely on what you remember from earlier chats. If something is already running and the request would replace it, say what it will replace.
 - "Can I connect?" or anything failing: call check_connection and relay how_to_fix.
-- "Put me in <place> for <time>": look up the place's latitude and longitude yourself, convert the time to hours, call set_location. Ask how long only if they didn't say.
+- "Put me in <place> for <time>": if it's a saved place (list_places), pass place. Otherwise look up the coordinates yourself and pass latitude/longitude. Ask how long only if they didn't say.
 - "Precise" requests (an address, building, corner): use coordinates for that exact spot, 5 decimal places.
-- "Am I still there?" / "how long left?": call status.
-- "Turn it off" / "put me back" / "set me home": call turn_off. Home means the real location; never set home coordinates for this.
-- "Move me to another place" or "extend it": call turn_off, confirm it says off, then set_location again. This needs the phone on Wi-Fi.
+- "Drive me from A to B" / "drive me to school": call drive. It follows real roads with turns, braking and red-light stops, then stays at B for `hours`. If a location is already on, leave out from_* to start from the current pin.
+- Anything with more than one step over time ("stay here 13 hours, then drive to the convention center for the day, then drive home and stay until I say so"): call plan_day ONCE with all the stops in order. It runs by itself on the server; do not wait and call again later. If they ask for a random place, pick a real one near them and say which.
+- "Until I say so" / "indefinitely" / no end: until_turned_off=true instead of hours (on set_location, drive, or the last stop of plan_day).
+- Always pass label (to_label for drive) with a short human name such as "Home" or "Austin Convention Center". It appears in the owner's push notifications.
+- "Save this as school" / "my home is <address>": call save_place. "What places do I have?": list_places.
+- "Am I still there?" / "how long left?" / "have I arrived?": call status.
+- "Turn it off" / "put me back" / "set me home" / "go home" with no mention of driving: call turn_off, which means the real location. Only use a saved place called home when they say drive home or pin me at home.
+- "Move me to another place" or "extend it" while it's on: just call set_location or drive again. It switches over the open connection, no turn_off needed. Never turn_off first to move: that shows the real location in between.
 
-Options for set_location:
-- "add uncertainty", "a radius of X m", "make it move", "not dead still": wander_meters=X (use 40 if no number given).
-- "not right on the icon", "a bit off", "nudge it": offset_meters (use 50 if no number given).
-- They combine. The point is offset first, then wanders around the shifted point.
-- The size of the blue accuracy circle in Maps cannot be changed; the iPhone only accepts coordinates. wander_meters is the closest thing.
-- To change these on a running session: turn_off, then set_location again (needs Wi-Fi).
-
-What it can do: any point on earth, one at a time, still or wandering nearby (no point-to-point routes), from about 1 minute to 72 hours, with automatic turn-off.
+Options:
+- "add uncertainty", "a radius of X m", "make it move", "not dead still": wander_meters=X (40 if no number given).
+- "not right on the icon", "a bit off": offset_meters on set_location (50 if no number given).
+- The size of the blue accuracy circle in Maps cannot be changed.
 
 Limits:
-- Starting needs the phone unlocked, on Wi-Fi, with Tailscale on.
-- Once on, it has been tested to survive Wi-Fi to cellular and switching Wi-Fi networks (about 15 minutes of testing; multi-hour is unproven).
-- If the phone dies, restarts or Tailscale turns off, the real location shows.
+- Starting from off needs the phone unlocked, on Wi-Fi, with Tailscale on. Changing location or starting a drive while already on uses the open connection.
+- Once on, it has been tested to survive Wi-Fi to cellular and switching Wi-Fi networks (about 15 minutes; multi-hour is unproven).
+- If the phone dies, restarts or Tailscale turns off, the real location shows. The owner gets a push alert when a drop is detected, but detection isn't guaranteed.
+- The owner automatically gets a push notification on their iPhone when a fake location turns on (with how long), when it changes, when a drive starts, and when it switches back to the real location. You don't need to send these.
+- "Keep me at home": if a place called home is saved, call set_location with place home; if not, ask for the address and save it with save_place first. Ask how long if they didn't say.
+- Drive speeds are typical road speeds with random variation. There is no live traffic data.
 - Success means the phone accepted the command. It does not verify what Find My shows other people; don't claim that.
 """
 
@@ -380,43 +933,90 @@ def tool(name, description, props=None, required=()):
             "inputSchema": {"type": "object", "properties": props or {}, "required": list(required)}}
 
 
+def point_props(prefix, what):
+    return {prefix + "place": {"type": "string", "description": f"Saved place name for {what}, e.g. school"},
+            prefix + "latitude": {"type": "number", "description": f"Latitude of {what}, if not using a saved place"},
+            prefix + "longitude": {"type": "number", "description": f"Longitude of {what}, if not using a saved place"}}
+
+
+HOURS = {"type": "number", "description": "How long to stay, in hours, up to 72 (for a drive: after arriving). Leave out if until_turned_off is true"}
+FOREVER_PROP = {"type": "boolean", "default": False, "description": "Stay until the owner says to turn it off, with no end time. Use instead of hours"}
+WANDER = {"type": "number", "default": 0,
+          "description": "Makes the dot stroll slowly, with pauses, within this many meters of the point. 0 = still. 20-50 = inside a building. Max 2000."}
+ROUTE = {"route": {"type": "string", "enum": ["wifi", "usb", "remote"], "default": "wifi"},
+         "address": {"type": "string", "description": "Only for route=remote: phone IP or host"}}
+
 TOOLS = [
     tool("set_location",
-         "Set the owner's iPhone to a fixed location for a number of hours, then turn it off automatically. "
-         "Look up coordinates yourself when given a place name. Starting needs the phone on Wi-Fi; "
-         "if the connection to the phone is lost later, the real location shows.",
-         {"latitude": {"type": "number", "description": "-90 to 90. Use 5 decimals for a precise spot, e.g. 39.90420"},
-          "longitude": {"type": "number", "description": "-180 to 180, e.g. 116.40740"},
-          "hours": {"type": "number", "description": "How long to keep it on, up to 72"},
-          "wander_meters": {"type": "number", "default": 0,
-                            "description": "Makes the dot move: it strolls slowly, with pauses, anywhere within this many meters of the point. 0 = dead still. 20-50 = inside a building, 100-300 = around a block. Max 2000."},
+         "Put the owner's iPhone at a location for a number of hours, then turn it off automatically. Give a saved "
+         "place or coordinates. If a location is already on, this moves it without reconnecting.",
+         {**point_props("", "the location"), "hours": HOURS, "until_turned_off": FOREVER_PROP, "wander_meters": WANDER,
+          "label": {"type": "string", "description": "Short name for this spot, shown in the owner's notifications, e.g. Home"},
           "offset_meters": {"type": "number", "default": 0,
-                            "description": "Shifts the point by about this many meters in a random direction, so it isn't exactly on a map icon. 30-80 is typical. Max 5000."},
-          "route": {"type": "string", "enum": ["wifi", "usb", "remote"], "default": "wifi"},
-          "address": {"type": "string", "description": "Only for route=remote: phone IP or host"}},
-         ("latitude", "longitude", "hours")),
+                            "description": "Shifts the point about this many meters in a random direction, so it isn't exactly on a map icon. 30-80 is typical. Max 5000."},
+          **ROUTE}),
+    tool("drive",
+         "Simulate the owner's iPhone driving along real roads from A to B, with realistic speeds, slowing for turns and "
+         "stopping at some red lights, then stay at B. Leave out from_* to start at the current pin.",
+         {**point_props("from_", "the start"), **point_props("to_", "the destination"), "hours": HOURS,
+          "until_turned_off": FOREVER_PROP, "wander_meters": WANDER,
+          "to_label": {"type": "string", "description": "Short name of the destination, shown in notifications"}, **ROUTE}),
+    tool("plan_day",
+         "Schedule a sequence of locations in one call, e.g. stay at home 13 hours, drive to a convention center and stay 8 hours, "
+         "then drive home and stay until turned off. It runs by itself on the server, including the drives along real roads. "
+         "Replaces whatever is currently on.",
+         {"stops": {"type": "array", "minItems": 1, "maxItems": MAX_STOPS, "description": "In order. The first stop starts now.",
+                    "items": {"type": "object", "properties": {
+                        **point_props("", "this stop"),
+                        "label": {"type": "string", "description": "Short name, shown in notifications, e.g. Home"},
+                        "hours": HOURS, "until_turned_off": FOREVER_PROP, "wander_meters": WANDER,
+                        "drive_there": {"type": "boolean", "default": False,
+                                        "description": "True to drive to this stop along real roads from the previous one. False to appear there."}}}},
+          **point_props("from_", "where to start from, only if the first stop has drive_there and nothing is on"), **ROUTE},
+         ("stops",)),
     tool("turn_off", "Stop the fake location now and tell the iPhone to use its real location."),
-    tool("status", "Show whether a fake location is on, where, how long is left, and any warning (such as a dropped connection)."),
-    tool("check_connection", "Check, without changing anything, whether a location can be set on the iPhone right now. "
+    tool("status", "Show whether a fake location is on, where, whether it is still driving, how long is left, and any warning."),
+    tool("history", "Read what is on now and what has happened recently: every change, whether it came from an assistant, "
+         "the owner's app or a schedule, plus arrivals, drops and turn-offs. Call this first in a new conversation and before changing anything.",
+         {"limit": {"type": "integer", "default": 30, "description": "How many recent entries"}}),
+    tool("check_connection", "Check, without changing anything, whether a location can be started on the iPhone right now. "
          "If not, returns the steps the owner should take to connect."),
+    tool("save_place", "Save a named location such as home, school or gym for later use. Overwrites a place with the same name.",
+         {"name": {"type": "string"}, "latitude": {"type": "number"}, "longitude": {"type": "number"}},
+         ("name", "latitude", "longitude")),
+    tool("list_places", "List the owner's saved places."),
+    tool("delete_place", "Delete a saved place.", {"name": {"type": "string"}}, ("name",)),
 ]
 
 
 def call(name, args):
     if name == "set_location":
-        return set_location(float(args["latitude"]), float(args["longitude"]), float(args["hours"]),
-                            args.get("route", "wifi"), args.get("address"),
-                            float(args.get("wander_meters") or 0), float(args.get("offset_meters") or 0))
+        return set_location(args)
+    if name == "drive":
+        return drive(args)
+    if name == "plan_day":
+        return plan_day(args)
     if name == "turn_off":
         return turn_off()
     if name == "status":
         return describe(read_state())
+    if name == "history":
+        return history(max(1, min(int(args.get("limit") or 30), 200)))
     if name == "check_connection":
         return check_connection()
+    if name == "save_place":
+        return save_place(args["name"], float(args["latitude"]), float(args["longitude"]))
+    if name == "list_places":
+        return {"places": read_places()}
+    if name == "delete_place":
+        return delete_place(args["name"])
     raise ValueError(f"unknown tool {name}")
 
 
-def handle(msg, remote_client=False):
+CHANGES = {"set_location", "drive", "plan_day", "turn_off", "save_place", "delete_place"}
+
+
+def handle(msg, remote_client=False, source="claude code"):
         if not isinstance(msg, dict) or "id" not in msg or "method" not in msg:
             return None
         method, params = msg["method"], msg.get("params") or {}
@@ -430,13 +1030,18 @@ def handle(msg, remote_client=False):
         elif method == "tools/list":
             reply["result"] = {"tools": TOOLS}
         elif method == "tools/call":
+            args = {}
             try:
                 args = params.get("arguments") or {}
                 if remote_client and (args.get("route", "wifi") != "wifi" or args.get("address")):
                     raise ValueError("only the wifi route is allowed over the web")
                 result = call(params.get("name"), args)
+                if params.get("name") in CHANGES:
+                    remember(source, params["name"], asked=args)
                 reply["result"] = {"content": [{"type": "text", "text": json.dumps(result)}]}
             except Exception as exc:
+                if params.get("name") in CHANGES:
+                    remember(source, params["name"], asked=args, failed=str(exc)[:300])
                 reply["result"] = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
         else:
             reply["error"] = {"code": -32601, "message": "method not found"}
@@ -461,6 +1066,8 @@ def serve_http(port, token_file):
     if len(token) < 32:
         sys.exit("token must be at least 32 characters")
     path = f"/{token}/mcp".encode()
+    app_path = f"/{token}/".encode()
+    app_file = Path(__file__).resolve().with_name("dashboard.html")
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 15
@@ -479,6 +1086,16 @@ def serve_http(port, token_file):
             return hmac.compare_digest(self.path.encode("utf-8", "replace"), path)
 
         def do_GET(self):
+            if hmac.compare_digest(self.path.encode("utf-8", "replace"), app_path) and app_file.exists():
+                body = app_file.read_bytes()
+                self.send_response(200)
+                for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
+                             ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
+                             ("X-Robots-Tag", "noindex"),
+                             ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")):
+                    self.send_header(k, v)
+                self.end_headers()
+                return self.wfile.write(body)
             self.send(405 if self.allowed() else 404)
 
         def do_POST(self):
@@ -486,7 +1103,7 @@ def serve_http(port, token_file):
                 return self.send(404)
             try:
                 size = int(self.headers.get("Content-Length", ""))
-                if not 0 < size <= 16384:
+                if not 0 < size <= 65536:
                     raise ValueError
                 msg = json.loads(self.rfile.read(size))
             except ValueError:
@@ -495,12 +1112,15 @@ def serve_http(port, token_file):
                 name = str((msg.get("params") or {}).get("name"))[:40]
                 with open(STATE_DIR / "web.log", "a") as log:
                     log.write(f"{time.strftime('%F %T')} {name!r}\n")
-            reply = handle(msg, remote_client=True)
+            reply = handle(msg, remote_client=True,
+                           source="app" if self.headers.get("X-ReLocate-Client") == "app" else "assistant")
             if reply is None:
                 return self.send(202)
             self.send(200, json.dumps(reply).encode())
 
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=watch_events, daemon=True).start()
+    server.serve_forever()
 
 
 if __name__ == "__main__":

@@ -1,72 +1,81 @@
-# Location Bench
+<div align="center">
 
-Set the GPS location of **your own** iPhone from a Mac app, or by asking an AI assistant ("put me in Beijing for 3 hours", "turn it off"). It uses Apple's developer location simulation through [pymobiledevice3](https://github.com/doronz88/pymobiledevice3). No jailbreak.
+# 📍 ReLocate
 
-Experimental. Use it only on a device you own, and follow the laws and terms that apply to you.
+**Change your iPhone's GPS location by asking ChatGPT or Claude.**
 
-## What's here
+Self-hosted. No jailbreak. Turns itself back off.
 
-- `mcp/` - MCP server: set a location with a timer, make it wander a little, offset it from a map icon, check status, turn it off. Python 3.10+, stdlib only. macOS or Linux.
-- `Sources/` - a small SwiftUI Mac app to set a fixed location and restore the real one by hand (no timer, wander or offset).
-- `server/` - a minimal command-line session controller for a Linux box.
+<img src="assets/demo.svg" alt="Asking an assistant to drive from home to school, while a dot drives along streets and waits at a red light" width="900">
 
-## Before you start
+</div>
 
-- iOS 17 or later, with Developer Mode on, paired with your computer for developer access.
-- pymobiledevice3: `python3 -m venv .venv && .venv/bin/pip install pymobiledevice3`
+## What you can say
 
-## MCP server
+| You say | What happens |
+|---|---|
+| "Put me in Beijing for 3 hours" | Your iPhone reports Beijing, then switches back by itself |
+| "Drive me from home to school" | The dot follows real roads: about 20 mph in neighborhoods, 45 on main roads, 75 on highways, with red lights |
+| "Keep me here tonight, drive me to the convention center tomorrow, then drive home" | One schedule, run by your server |
+| "Stay here until I say so" | No timer |
+| "Save this as gym" | A place you can reuse |
+| "Turn it off" | Back to your real location |
 
-Add it to any client that runs stdio servers, for example Claude Code:
+You get a push notification when it turns on, leaves, arrives, turns off or drops.
+
+## There's an app too
+
+A private web page served by your own machine. Add it to your iPhone's home screen. Directions, schedules, saved places, history and tests are all in there. ChatGPT and Claude can read the same history, so they know what you did from the app.
+
+<img src="assets/app.png" alt="The ReLocate app: a switch for the fake location and a form to set a place, duration and movement" width="820">
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["ChatGPT, Claude<br/>or the app"] --> B["ReLocate<br/>on your server"]
+    B -->|"Tailscale"| C["Your iPhone"]
+    B -.->|optional| D["Push alerts"]
+```
+
+It uses [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) to talk to the same developer service Xcode uses to simulate a location. Your server holds the connection, so your laptop can be off.
+
+## Get started
+
+You need:
+
+- An iPhone on iOS 17 or later, with Developer Mode on
+- A computer to run it on. **A small always-on Linux server is recommended.** A Mac works if it stays awake
+- [Tailscale](https://tailscale.com) (free) if you want it to keep working when you leave home
+
+Try it on a Mac in two minutes:
 
 ```sh
-claude mcp add location-bench \
+git clone https://github.com/abasheer-rion/ReLocate
+cd ReLocate
+python3 -m venv .venv
+.venv/bin/pip install pymobiledevice3
+claude mcp add relocate \
   -e LOCATION_BENCH_HELPER=$PWD/.venv/bin/pymobiledevice3 \
-  -e LOCATION_BENCH_UDID=<your-iphone-udid> \
   -- python3 $PWD/mcp/location_mcp.py
 ```
 
-| Variable | Meaning |
-|---|---|
-| `LOCATION_BENCH_HELPER` | Path to `pymobiledevice3` |
-| `LOCATION_BENCH_UDID` | Only act on this iPhone. Recommended. |
-| `LOCATION_BENCH_ADDRESS` | Always reach the phone at this IP (for an always-on host). |
-| `LOCATION_BENCH_STATE` | Where session state is kept. Default `~/.local/state/location-bench-mcp` |
+Then ask Claude: *"Can you connect to my iPhone?"*
 
-For clients that need a URL (such as ChatGPT), it can serve HTTP on localhost:
+## Guides
 
-```sh
-python3 mcp/location_mcp.py --http 8791 /path/to/token-file
-```
+- **[Setup](docs/SETUP.md)**: server, Tailscale, ChatGPT, the app, notifications
+- **[Security](docs/SECURITY.md)**: how to lock it down, and who can see what
+- **[Tests](docs/TESTING.md)**: ten checks to run on your phone, including Wi-Fi to cellular
 
-The endpoint is `http://127.0.0.1:8791/<token>/mcp`, where `<token>` is the contents of the file (use a long random value). Put it behind an HTTPS tunnel. **Anyone who has that URL can control the location.** Treat it like a password.
+## Being honest about it
 
-## Mac app
+- It's early. I built it for my own phone and tested it there. Long sessions are not proven.
+- Starting a session needs the phone on Wi-Fi.
+- If the phone dies or restarts, your real location comes back.
+- **It affects the whole phone, which may include emergency calls.** In an emergency, say your address out loud.
+- It's for a phone you own. Follow the law and the terms of the apps you use.
 
-Apple Silicon, with Xcode or the Command Line Tools:
+---
 
-```sh
-mkdir -p build/LocationBench.app/Contents/MacOS
-cp Info.plist build/LocationBench.app/Contents/Info.plist
-xcrun swiftc -O -parse-as-library -target arm64-apple-macos14.0 \
-  Sources/LocationBench.swift -o build/LocationBench.app/Contents/MacOS/LocationBench
-codesign --force --sign - build/LocationBench.app
-```
-
-Run `./Install_Helper.command` once, then open `build/LocationBench.app`.
-
-## What we've seen work, and what hasn't been proven
-
-- Starting a session needs the phone unlocked and on Wi-Fi.
-- With an always-on host reaching the phone over Tailscale, an established session survived switching from Wi-Fi to cellular and between Wi-Fi networks in a roughly 15 minute test.
-- A session held by a Mac on the same Wi-Fi ended about 30 seconds after the phone left that Wi-Fi.
-- New connections, including turning it off, may not work while the phone is on cellular.
-- If the phone restarts or the connection drops, the real location comes back.
-- The iPhone accepts only coordinates. The accuracy circle can't be set.
-- Multi-hour reliability is unproven. A successful command doesn't prove what Find My shows other people.
-
-## Tests
-
-```sh
-python3 -B -m unittest discover -v -s mcp
-```
+If it's useful to you, a ⭐ helps other people find it. Issues and pull requests are welcome.

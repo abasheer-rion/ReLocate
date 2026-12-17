@@ -19,22 +19,49 @@ if a[1:3] == ["remote", "rsd-info"]:
     print('{"Properties":{"UniqueDeviceID": "FAKE-PHONE"},"Services":{}}')
 elif "--remotepairing-host" not in a and os.environ.get("PYMOBILEDEVICE3_UDID") != "FAKE-PHONE":
     sys.exit(3)  # set and clear must be pinned to the probed phone
-elif "play" in a:
-    open(root + "/pin", "w").write(open(a[-1]).read())
-    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
-    print("waiting for 2.000s")
-    while True:
-        signal.pause()
-elif "set" in a:
-    open(root + "/pin", "w").write(" ".join(a[-2:]))
-    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
-    print("Press Ctrl+C to send a SIGINT")  # unflushed, like the real helper
-    while True:
-        signal.pause()
 elif "clear" in a:
     if os.path.exists(root + "/pin"):
         os.unlink(root + "/pin")
 '''
+
+# Stand-in for the pymobiledevice3 package, so the real runner is what gets tested.
+FAKE_BASE = '''
+import re
+from datetime import datetime
+from typing import NamedTuple
+class P(NamedTuple):
+    latitude: float
+    longitude: float
+    time: datetime
+def iter_gpx_track_points(filename):
+    for a, b, t in re.findall(r'lat="([^"]+)" lon="([^"]+)"><time>([^<]+)Z', open(filename).read()):
+        yield P(float(a), float(b), datetime.fromisoformat(t + "+00:00"))
+class LocationSimulationBase:
+    async def play_gpx_file(self, filename): raise AssertionError("runner did not patch play")
+'''
+FAKE_MAIN = '''
+import asyncio, os, sys
+from pymobiledevice3.services.dvt.instruments.location_simulation_base import LocationSimulationBase
+class Sim(LocationSimulationBase):
+    async def set(self, lat, lon):
+        open(os.environ["FAKE_ROOT"] + "/pin", "w").write(f"{lat} {lon}")
+def main():
+    try:
+        asyncio.run(Sim().play_gpx_file(sys.argv[-1]))
+    except KeyboardInterrupt:
+        pass
+'''
+
+
+def install_fake_package(root):
+    pkg = root / "fakepkg" / "pymobiledevice3"
+    deep = pkg / "services" / "dvt" / "instruments"
+    deep.mkdir(parents=True)
+    (pkg / "__main__.py").write_text(FAKE_MAIN)
+    (deep / "location_simulation_base.py").write_text(FAKE_BASE)
+    for d in (pkg, pkg / "services", pkg / "services" / "dvt", deep):
+        (d / "__init__.py").write_text("")
+    return str(root / "fakepkg")
 
 
 class MCPTests(unittest.TestCase):
@@ -49,6 +76,8 @@ class MCPTests(unittest.TestCase):
         helper.chmod(0o700)
         env = {**os.environ, "FAKE_ROOT": tmp.name, "LOCATION_BENCH_HELPER": str(helper),
                "LOCATION_BENCH_STATE": str(self.root / "state"),
+               "LOCATION_BENCH_PYTHON": sys.executable, "PYTHONPATH": install_fake_package(self.root),
+               "LOCATION_BENCH_ROUTER": "http://127.0.0.1:9", "LOCATION_BENCH_OVERPASS": "http://127.0.0.1:9",
                "LOCATION_BENCH_TIMEOUT": "4", "LOCATION_BENCH_RETRY": "0.5", **self.extra_env}
         env.pop("PYTHONUNBUFFERED", None)
         self.server = subprocess.Popen([sys.executable, str(Path(__file__).with_name("location_mcp.py"))],
@@ -62,7 +91,7 @@ class MCPTests(unittest.TestCase):
         self.server.wait(5)
         self.server.stdout.close()
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):
         msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
         self.server.stdin.write(json.dumps(msg) + "\n")
         self.server.stdin.flush()
@@ -83,8 +112,7 @@ class MCPTests(unittest.TestCase):
 
     def test_set_then_turn_off(self):
         self.assertEqual(self.set()["phase"], "on")
-        self.assertTrue((self.root / "pin").exists())
-        self.assertIn("already", self.set())
+        self.assertEqual((self.root / "pin").read_text(), "39.9042 116.4074")
         self.assertEqual(self.call("turn_off")["phase"], "off")
         self.assertFalse((self.root / "pin").exists())
 
@@ -132,12 +160,78 @@ class MCPTests(unittest.TestCase):
 
         self.assertTrue(290 < meters(lat0, lon0, 39.9042, 116.4074) < 510)
         points = [(float(a), float(b)) for a, b in
-                  re.findall(r'lat="([^"]+)" lon="([^"]+)"', (self.root / "pin").read_text())]
+                  re.findall(r'lat="([^"]+)" lon="([^"]+)"', (self.root / "state" / "route.gpx").read_text())]
         self.assertGreater(len(set(points)), 20)
         self.assertLess(max(meters(a, b, lat0, lon0) for a, b in points), 102)
         self.assertLess(max(meters(*p, *q) for p, q in zip(points, points[1:])), 14)
         self.assertEqual(self.call("turn_off")["phase"], "off")
         self.assertFalse((self.root / "pin").exists())
+
+    def test_move_without_reconnecting(self):
+        self.assertEqual(self.set()["phase"], "on")
+        pid = json.loads((self.root / "state" / "state.json").read_text())["helper_pid"]
+        result = self.call("set_location", latitude=10, longitude=20, hours=2)
+        self.assertEqual((result["phase"], result["latitude"]), ("on", 10))
+        for _ in range(30):
+            if (self.root / "pin").read_text() == "10.0 20.0":
+                break
+            time.sleep(0.2)
+        self.assertEqual((self.root / "pin").read_text(), "10.0 20.0")
+        self.assertEqual(json.loads((self.root / "state" / "state.json").read_text())["helper_pid"], pid)
+        self.assertGreater(self.call("status")["minutes_left"], 100)
+
+    def test_extending_keeps_it_on_past_the_first_timer(self):
+        self.assertEqual(self.set(hours=5 / 3600)["phase"], "on")
+        self.assertEqual(self.set(hours=1)["phase"], "on")
+        time.sleep(7)
+        self.assertEqual(self.call("status")["phase"], "on")
+
+    def test_places(self):
+        self.call("save_place", name="School", latitude=39.9042, longitude=116.4074)
+        self.assertIn("school", self.call("list_places")["places"])
+        self.assertEqual(self.call("set_location", place="school", hours=1)["latitude"], 39.9042)
+        self.assertIn("no saved place", self.call("set_location", place="gym", hours=1))
+        self.assertEqual(self.call("delete_place", name="school")["places"], {})
+
+    def test_drive_without_a_route_changes_nothing(self):
+        result = self.call("drive", from_latitude=1, from_longitude=1, to_latitude=1.01, to_longitude=1.01, hours=1)
+        self.assertIn("Nothing was changed", result)
+        self.assertEqual(self.call("status")["phase"], "off")
+
+    def test_drive_needs_a_start(self):
+        self.assertIn("start from", self.call("drive", to_latitude=1, to_longitude=1, hours=1))
+
+    def test_history_shows_what_happened(self):
+        self.call("set_location", latitude=1, longitude=1, hours=1, label="Library")
+        self.call("turn_off")
+        result = self.call("history")
+        self.assertEqual(result["now"]["phase"], "off")
+        said = [e["what"] for e in result["recent"]]
+        self.assertIn("set_location", said)
+        self.assertIn("turn_off", said)
+        self.assertIn("Back to your real location", said)
+
+    def test_until_turned_off(self):
+        result = self.call("set_location", latitude=1, longitude=1, until_turned_off=True)
+        self.assertTrue(result["until_turned_off"])
+        self.assertNotIn("minutes_left", result)
+        self.assertEqual(self.call("turn_off")["phase"], "off")
+
+    def test_day_of_stops_runs_by_itself(self):
+        result = self.call("plan_day", stops=[
+            {"latitude": 1, "longitude": 1, "label": "Home", "hours": 3 / 3600},
+            {"latitude": 2, "longitude": 2, "label": "Library", "until_turned_off": True}])
+        self.assertEqual((result["phase"], len(result["schedule"])), ("on", 2))
+        for _ in range(60):
+            if (self.root / "pin").read_text() == "2.0 2.0":
+                break
+            time.sleep(0.2)
+        self.assertEqual((self.root / "pin").read_text(), "2.0 2.0")
+
+    def test_only_the_last_stop_can_be_open_ended(self):
+        self.assertIn("only the last", self.call("plan_day", stops=[
+            {"latitude": 1, "longitude": 1, "until_turned_off": True}, {"latitude": 2, "longitude": 2, "hours": 1}]))
+        self.assertEqual(self.call("status")["phase"], "off")
 
     def test_bad_wander(self):
         self.assertIn("wander_meters", self.call("set_location", latitude=1, longitude=1, hours=1, wander_meters=-5))
@@ -158,6 +252,167 @@ class FixedAddressTests(unittest.TestCase):
         self.assertTrue(calls)
         for line in calls:
             self.assertIn("--remotepairing-host 192.0.2.7", line)
+
+
+class DriveEndToEndTests(unittest.TestCase):
+    """A real drive through the real runner, against a local stand-in for the routing service."""
+    stop_server, call = MCPTests.stop_server, MCPTests.call
+
+    def setUp(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.asked, self.release = threading.Event(), threading.Event()
+        test = self
+
+        class Router(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                test.asked.set()
+                test.release.wait(20)
+                body = json.dumps({"routes": [{"distance": 111, "geometry": {"coordinates": [[20, 10], [20, 10.001]]},
+                                               "legs": [{"annotation": {"speed": [15]}}]}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        web = ThreadingHTTPServer(("127.0.0.1", 0), Router)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        self.extra_env = {"LOCATION_BENCH_ROUTER": f"http://127.0.0.1:{web.server_port}"}
+        real = dict(os.environ)
+        os.environ.update(self.extra_env)
+        original = subprocess.Popen
+
+        def patched(cmd, **kw):
+            if "env" in kw:
+                kw["env"] = {**kw["env"], **self.extra_env}
+            return original(cmd, **kw)
+
+        subprocess.Popen = patched
+        try:
+            MCPTests.setUp(self)
+        finally:
+            subprocess.Popen = original
+            os.environ.clear()
+            os.environ.update(real)
+
+    def test_drive_moves_the_pin_to_the_destination(self):
+        self.release.set()
+        result = self.call("drive", from_latitude=10, from_longitude=20, to_latitude=10.001, to_longitude=20, hours=1)
+        self.assertEqual(result["phase"], "on")
+        seen = set()
+        for _ in range(300):
+            pin = (self.root / "pin").read_text()
+            if pin:
+                seen.add(pin)
+            if pin.startswith("10.001 "):
+                break
+            time.sleep(0.2)
+        self.assertTrue(pin.startswith("10.001 "), pin)
+        self.assertGreater(len(seen), 5)
+
+    def test_turn_off_while_route_loads_cancels_the_drive(self):
+        import threading
+        state_dir = self.root / "state"
+
+        def turn_off_meanwhile():
+            self.asked.wait(10)
+            state_dir.mkdir(exist_ok=True)
+            (state_dir / "off_at").write_text(str(time.time()))
+            self.release.set()
+
+        threading.Thread(target=turn_off_meanwhile).start()
+        result = self.call("drive", from_latitude=10, from_longitude=20, to_latitude=10.001, to_longitude=20, hours=1)
+        self.assertIn("not started", result)
+        self.assertFalse((self.root / "pin").exists())
+
+
+class AlertTests(unittest.TestCase):
+    stop_server, call = MCPTests.stop_server, MCPTests.call
+
+    def setUp(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        self.titles = titles = []
+
+        class Push(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                titles.append(self.headers["Title"])
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        web = ThreadingHTTPServer(("127.0.0.1", 0), Push)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        f = tempfile.NamedTemporaryFile("w", delete=False)
+        f.write(f"http://127.0.0.1:{web.server_port}/t")
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        self.extra_env = {"LOCATION_BENCH_NTFY_FILE": f.name, "no_proxy": "*"}
+        MCPTests.setUp(self)
+
+    def test_on_change_and_back(self):
+        self.call("set_location", latitude=1, longitude=1, hours=1)
+        self.call("set_location", latitude=2, longitude=2, hours=2)
+        self.call("turn_off")
+        self.assertEqual(self.titles, ["Fake location on: a pinned spot", "Location changed: a pinned spot",
+                                       "Back to your real location"])
+
+
+class SpeedTests(unittest.TestCase):
+    def test_road_classes(self):
+        import location_mcp as m
+        for router_kmh, mph in ((25, 20), (55, 45), (90, 75)):
+            self.assertAlmostEqual(m.road_speed(router_kmh / 3.6) / 0.44704, mph, delta=1)
+
+
+class EventTests(unittest.TestCase):
+    def test_each_leg_is_announced_once_when_due(self):
+        import location_mcp as m
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(m, "STATE_DIR", Path(tmp)), \
+                mock.patch.object(m, "worker_alive", lambda: True), mock.patch.object(m, "notify") as sent:
+            now = time.time()
+            m.write_state({"phase": "on"})
+            m.write_plan({"id": "a", "until": now + 99999, "stops": [
+                {"label": "Home", "arrive_at": now - 500, "until": now - 400},
+                {"label": "Expo", "miles": 5.0, "leave_at": now - 400, "arrive_at": now - 100, "until": now + 100},
+                {"label": "Home", "miles": 5.0, "leave_at": now + 100, "arrive_at": now + 400, "until": now + 99999}]})
+            m.send_due_events()
+            m.send_due_events()
+            self.assertEqual([c.args[0] for c in sent.call_args_list], ["Driving to Expo", "Arrived at Expo"])
+
+
+class DriveMathTests(unittest.TestCase):
+    def test_speeds_stops_and_arrival(self):
+        import random
+        import location_mcp as m
+        coords = [(10.0, 20.0), (10.02, 20.0), (10.02, 20.02)]  # ~2.2 km north, right turn, ~2.2 km east
+        lights = [(10.005 + i * 0.004, 20.0) for i in range(4)]
+        class EveryLightRed(random.Random):
+            def random(self):
+                return 0.3
+        points, stops = m.drive_points(coords, [15, 15], lights, EveryLightRed())
+        self.assertGreater(stops, 0)
+        times = [p[0] for p in points]
+        self.assertEqual(times, sorted(times))
+        speeds = [m.distance_m(a[1:], b[1:]) / (b[0] - a[0]) for a, b in zip(points, points[1:]) if b[0] - a[0] > .6]
+        self.assertLess(max(speeds), 19)
+        self.assertLess(m.distance_m(points[-1][1:], coords[-1]), 1)
+        self.assertGreater(sum(b[0] - a[0] for a, b in zip(points, points[1:]) if b[0] - a[0] > 5), 7)
+        corner = [m.distance_m(a[1:], b[1:]) / (b[0] - a[0]) for a, b in zip(points, points[1:])
+                  if m.distance_m(a[1:], coords[1]) < 12 and b[0] - a[0] > .6]
+        self.assertLess(min(corner), 10)
 
 
 class OrphanTests(unittest.TestCase):
@@ -210,7 +465,8 @@ class WebTests(unittest.TestCase):
                         time.sleep(0.1)
                 code, reply = post(f"/{token}/mcp", "tools/list")
                 self.assertEqual({t["name"] for t in reply["result"]["tools"]},
-                                 {"set_location", "turn_off", "status", "check_connection"})
+                                 {"set_location", "drive", "plan_day", "history", "turn_off", "status", "check_connection",
+                                  "save_place", "list_places", "delete_place"})
                 _, reply = post(f"/{token}/mcp", "tools/call", {"name": "set_location", "arguments":
                                 {"latitude": 1, "longitude": 1, "hours": 1, "route": "remote", "address": "x"}})
                 self.assertIn("only the wifi route", reply["result"]["content"][0]["text"])

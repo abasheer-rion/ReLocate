@@ -1,0 +1,64 @@
+"""Runs `pymobiledevice3 ... simulate-location play` so the open session follows its GPX file.
+
+pymobiledevice3's own `play` reads the file once. Here, replacing the file switches the phone to the
+new track over the same connection, so a location can change (or start driving) without reconnecting.
+Must run under the Python that has pymobiledevice3 installed.
+"""
+import asyncio
+import os
+import sys
+from datetime import datetime, timezone
+
+from pymobiledevice3.services.dvt.instruments.location_simulation_base import (
+    LocationSimulationBase,
+    iter_gpx_track_points,
+)
+
+
+def version(filename):
+    st = os.stat(filename)
+    return f"{st.st_ino}:{st.st_mtime_ns}"
+
+
+def acknowledge(filename, playing):
+    path = os.path.join(os.path.dirname(os.path.abspath(filename)), "ack")
+    with open(path + ".tmp", "w") as f:
+        f.write(playing)
+    os.replace(path + ".tmp", path)
+
+
+async def follow(self, filename, *args, **kwargs):
+    first = True
+    while True:
+        playing = version(filename)
+        offset, acked = None, False
+        for point in iter_gpx_track_points(filename):
+            if offset is None:
+                # Connecting took time: the first track starts now, rather than racing to catch up.
+                late = datetime.now(timezone.utc) - point.time
+                offset = max(late, late * 0) if first else late * 0
+            # Absolute timestamps: sleeping to each one doesn't accumulate drift.
+            while version(filename) == playing:
+                wait = (point.time + offset - datetime.now(timezone.utc)).total_seconds()
+                if wait <= 0:
+                    break
+                await asyncio.sleep(min(wait, 0.5))
+            if version(filename) != playing:
+                break
+            await self.set(point.latitude, point.longitude)
+            if not acked:
+                acknowledge(filename, playing)
+                acked = True
+            if first:
+                print("waiting for commands", flush=True)
+                first = False
+        while version(filename) == playing:
+            await asyncio.sleep(0.5)
+
+
+if __name__ == "__main__":
+    LocationSimulationBase.play_gpx_file = follow
+    from pymobiledevice3.__main__ import main
+
+    sys.argv[0] = "pymobiledevice3"
+    sys.exit(main())
