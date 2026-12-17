@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import time
+import select
 import threading
 import urllib.parse
 import urllib.request
@@ -223,6 +224,243 @@ def history(limit=30):
         except FileNotFoundError:
             pass
     return {"now": describe(read_state()), "time_now": clock(time.time()), "recent": entries[-limit:]}
+
+
+# --- Verifying the pin -------------------------------------------------------
+# The developer connection can set a location but not read it. Some apps write
+# the location iOS gave them to the system log; Life360 does. With
+# LOCATION_BENCH_VERIFY=life360 we listen to that one app's log while a session
+# is on and compare what it saw with where the phone should be.
+
+VERIFY = os.environ.get("LOCATION_BENCH_VERIFY", "").strip().lower() == "life360" and bool(FIXED_ADDRESS)
+VERIFY_APP = "Life360"
+VERIFY_CYCLE = 900
+VERIFY_SAMPLE = re.compile(
+    r"(?:Sending sample:|location sample received -)\s*[^,\s]+,\s*[-+]?\d+(?:\.\d+)?,\s*"
+    r"([-+]?\d{1,2}\.\d{3,}),\s*([-+]?\d{1,3}\.\d{3,})")
+
+
+def parse_sample(line):
+    found = VERIFY_SAMPLE.search(line)
+    if not found:
+        return None
+    lat, lon = float(found.group(1)), float(found.group(2))
+    return (lat, lon) if abs(lat) <= 90 and abs(lon) <= 180 else None
+
+
+def meters_between(a, b):
+    p1, p2 = math.radians(a[0]), math.radians(b[0])
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+    return 12742000 * math.asin(min(1, math.sqrt(h)))
+
+
+def track_points():
+    try:
+        text = (STATE_DIR / "route.gpx").read_text()
+    except OSError:
+        return []
+    return [(float(a), float(b)) for a, b in re.findall(r'lat="([-+.\d]+)"\s+lon="([-+.\d]+)"', text)]
+
+
+def expected_points(plan, now):
+    """Where the phone may legitimately say it is right now."""
+    stops = plan.get("stops") or []
+    for i, stop in enumerate(stops):
+        if stop.get("miles") is not None and stop["leave_at"] - 120 <= now <= stop["arrive_at"] + 300:
+            return track_points()
+    if not stops:
+        here = [(plan["latitude"], plan["longitude"])] if "latitude" in plan else []
+        return here + track_points() if plan.get("arrive_at", 0) + 300 > now else here
+    current = [s for s in stops if s["arrive_at"] <= now] or stops[:1]
+    # Just after a stop change the phone may still be a little behind, so the previous stop counts too.
+    near = current[-2:] if len(current) > 1 and now - current[-1]["arrive_at"] < 120 else current[-1:]
+    return [(s.get("latitude", plan["latitude"]), s.get("longitude", plan["longitude"])) for s in near]
+
+
+def expected_wander(plan, now):
+    stops = plan.get("stops") or []
+    near = [s for s in stops if s["arrive_at"] <= now][-2:] or stops[:1]
+    driving = any(s.get("miles") is not None and s["leave_at"] - 120 <= now <= s["arrive_at"] + 300 for s in stops)
+    if not driving:
+        near = near[-1:] if not near or now - near[-1]["arrive_at"] >= 120 else near
+    fallback = plan.get("wander_meters") or 0
+    return max([float(s.get("wander_meters", fallback)) for s in near] or [float(fallback)])
+
+
+class Verifier:
+    """Turns location samples into at most one 'off' alert and one 'back' alert per incident."""
+
+    def __init__(self):
+        self.key = None
+        self.reset(None, 0)
+
+    def reset(self, key, now):
+        self.key = key
+        self.changed_at = now
+        self.off_since = None
+        self.off_m = 0
+        self.alerted = False
+        self.seen_at = None
+        self.blind_since = None
+        self.blind_alerted = False
+
+    def save(self, now):
+        if self.alerted:
+            verdict = "off"
+        elif self.blind_alerted:
+            verdict = "cannot_check"
+        elif self.seen_at and not self.off_since:
+            verdict = "ok"
+        else:
+            verdict = "waiting"
+        data = {"verdict": verdict, "last_reading_at": self.seen_at, "meters_off": round(self.off_m), "checked_at": now}
+        tmp = STATE_DIR / "verify.tmp"
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, STATE_DIR / "verify.json")
+
+    def sample(self, plan, point, now):
+        allowed = expected_points(plan, now)
+        if not allowed or now - self.changed_at < 120:
+            return
+        distance = min(meters_between(point, p) for p in allowed)
+        tolerance = max(400, expected_wander(plan, now) + 300)
+        self.seen_at = now
+        self.off_m = distance
+        if distance <= tolerance:
+            if self.alerted:
+                notify("Back on track", f"At {clock(now)} your iPhone reported the right location again.")
+            self.off_since, self.alerted = None, False
+        elif self.off_since is None:
+            self.off_since = now
+        self.tick(now)
+
+    def tick(self, now):
+        # One odd reading is not enough: it has to stay wrong for 90 seconds with no good reading in between.
+        if self.off_since is not None and not self.alerted and now - self.off_since >= 90:
+            self.alerted = True
+            far = f"{self.off_m / 1609.34:.1f} mi" if self.off_m > 800 else f"{round(self.off_m)} m"
+            notify("Your location looks WRONG", f"At {clock(now)} {VERIFY_APP} on your iPhone reported a spot {far} from where "
+                   "you should be. It may be showing your REAL location.\nCheck Maps. To fix: unlock, get on Wi-Fi, turn it off, then set it again.")
+        if self.blind_since is not None and not self.blind_alerted and now - self.blind_since >= 2 * VERIFY_CYCLE:
+            self.blind_alerted = True
+            notify("Can't verify your location", f"For 30 minutes I haven't been able to read {VERIFY_APP} on your iPhone. "
+                   "The fake location may still be fine, I just can't confirm it. Check that Tailscale is on and "
+                   f"{VERIFY_APP} is open in the background.")
+        self.save(now)
+
+    def reachable(self, ok, now):
+        if ok:
+            self.blind_since, self.blind_alerted = None, False
+        elif self.blind_since is None:
+            self.blind_since = now
+
+
+def verify_pid():
+    try:
+        done = subprocess.run([HELPER, "processes", "pgrep", VERIFY_APP, *route_args("remote", FIXED_ADDRESS)],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=25, preexec_fn=die_with_parent)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode:
+        return None
+    out = done.stdout
+    for name, pid in re.findall(r'"name":\s*"([^"]+)",\s*"pid":\s*"?(\d+)', out):
+        if name == VERIFY_APP:
+            return pid
+    return None
+
+
+def die_with_parent():
+    if sys.platform.startswith("linux"):
+        import ctypes
+        ctypes.CDLL(None).prctl(1, signal.SIGKILL)
+
+
+def verify_listen(v, pid, plan):
+    """Listen to the app's log for one cycle, or until the session changes. Returns False if the stream broke."""
+    proc = subprocess.Popen([HELPER, "syslog", "live", "--pid", pid, *route_args("remote", FIXED_ADDRESS)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            env={**os.environ, "PYTHONUNBUFFERED": "1"}, preexec_fn=die_with_parent)
+    started = last = pid_checked = time.time()
+    tail = b""
+    try:
+        while True:
+            now = time.time()
+            ready, _, _ = select.select([proc.stdout], [], [], 2)
+            if ready:
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk:
+                    return False
+                *lines, tail = (tail + chunk).split(b"\n")
+                tail = tail[-8192:]
+                for raw in lines:
+                    point = parse_sample(raw.decode("utf-8", "replace"))
+                    if point:
+                        v.sample(plan, point, now)
+            if now - last >= 10:
+                last = now
+                v.tick(now)
+                fresh = read_plan()
+                if read_state().get("phase") != "on" or not worker_alive() or plan_key(fresh) != v.key:
+                    return True
+                if now - started >= VERIFY_CYCLE:
+                    return True
+                if now - pid_checked >= 60:
+                    pid_checked = now
+                    if verify_pid() not in (None, pid):  # the app was relaunched: reattach
+                        return True
+    finally:
+        proc.kill()
+        proc.wait()
+        proc.stdout.close()
+
+
+def plan_key(plan):
+    return json.dumps([plan.get("id"), plan.get("latitude"), plan.get("longitude")])
+
+
+def watch_location():
+    v = Verifier()
+    while True:
+        try:
+            plan = read_plan()
+            if read_state().get("phase") != "on" or not worker_alive() or not plan:
+                if v.key is not None:
+                    v.reset(None, time.time())
+                    (STATE_DIR / "verify.json").unlink(missing_ok=True)
+                time.sleep(15)
+                continue
+            if plan_key(plan) != v.key:
+                v.reset(plan_key(plan), time.time())
+            pid = verify_pid()
+            ok = bool(pid) and verify_listen(v, pid, plan)
+            v.reachable(ok, time.time())
+            v.tick(time.time())
+            if not ok:
+                time.sleep(60)
+        except Exception as exc:
+            print(f"verify failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+            time.sleep(60)
+
+
+def verification():
+    if not VERIFY:
+        return {"verdict": "not_set_up",
+                "how": "The server can't read the phone's location by itself. Options: set up Life360 verification (see docs/VERIFY.md), "
+                       "use ChatGPT's precise location as a spot check, or look at Maps."}
+    try:
+        data = json.loads((STATE_DIR / "verify.json").read_text())
+    except (OSError, ValueError):
+        return {"verdict": "waiting", "note": "No reading yet."}
+    seen = data.pop("last_reading_at", None)
+    data.pop("checked_at", None)
+    if seen:
+        data["last_reading"] = f"{clock(seen)} ({how_long(time.time() - seen)} ago)"
+    data["note"] = {"ok": f"{VERIFY_APP} on the phone last reported the right location.",
+                    "off": f"{VERIFY_APP} on the phone is reporting the wrong location. It may be the real one.",
+                    "cannot_check": f"Can't read {VERIFY_APP} on the phone right now.",
+                    "waiting": f"Listening. {VERIFY_APP} only writes when it gets a location update, so a still phone can be quiet for a while."}[data["verdict"]]
+    return data
 
 
 def notify(title, message):
@@ -788,7 +1026,7 @@ def build_trip(start, legs, route, address, asked_at, from_session):
             point = road[-1][1], road[-1][2]
             lights += reds
             meters += distance
-        stop.update(arrive_at=now + t, until=now + t + stay, latitude=point[0], longitude=point[1])
+        stop.update(arrive_at=now + t, until=now + t + stay, latitude=point[0], longitude=point[1], wander_meters=wander)
         stops.append(stop)
         delay = 20 if driving and wander else 0
         hold = hold_points(*point, wander, max(0, min(stay, 7 * 86400) - delay), start=t + delay)
@@ -979,6 +1217,8 @@ TOOLS = [
     tool("history", "Read what is on now and what has happened recently: every change, whether it came from an assistant, "
          "the owner's app or a schedule, plus arrivals, drops and turn-offs. Call this first in a new conversation and before changing anything.",
          {"limit": {"type": "integer", "default": 30, "description": "How many recent entries"}}),
+    tool("verify_location", "Check what location the iPhone itself last reported, compared with where it should be. Use for "
+         "'is it working?' or 'am I still there?'. Only available if the owner set up verification; otherwise it says what the options are."),
     tool("check_connection", "Check, without changing anything, whether a location can be started on the iPhone right now. "
          "If not, returns the steps the owner should take to connect."),
     tool("save_place", "Save a named location such as home, school or gym for later use. Overwrites a place with the same name.",
@@ -1002,6 +1242,8 @@ def call(name, args):
         return describe(read_state())
     if name == "history":
         return history(max(1, min(int(args.get("limit") or 30), 200)))
+    if name == "verify_location":
+        return verification()
     if name == "check_connection":
         return check_connection()
     if name == "save_place":
@@ -1120,6 +1362,8 @@ def serve_http(port, token_file):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=watch_events, daemon=True).start()
+    if VERIFY:
+        threading.Thread(target=watch_location, daemon=True).start()
     server.serve_forever()
 
 

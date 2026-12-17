@@ -66,6 +66,7 @@ code{background:var(--bg);padding:1px 5px;border-radius:5px;font-size:14px}
  <div class="card">
   <div class="row"><button class="switch" id="power" aria-label="Fake location"></button>
    <div class="grow"><span id="state">Checking…</span><small id="detail"></small></div><span class="dot" id="dot"></span></div>
+  <div class="row"><div class="grow">Is it working?<small id="verify">Checking…</small></div></div>
   <div class="row"><div class="grow">iPhone connection<small id="conn">Not checked yet</small></div><button class="btn quiet small" id="check">Check</button></div>
  </div>
  <h2>Set a location</h2>
@@ -200,7 +201,8 @@ function renderPlaces(){
     p.append(row(n,places[n].latitude+', '+places[n].longitude,b));
     const o=el('option');o.value=n;dl.append(o)});
 }
-async function refresh(){try{status=await call('status');render()}catch(e){$('state').textContent='Can’t reach the server'}}
+async function refresh(){call('verify_location').then(v=>{$('verify').textContent=v.verdict==='not_set_up'?'Verification is off. See Tests, or ask ChatGPT with precise location on.':v.note+(v.last_reading?' Last reading '+v.last_reading+'.':'')}).catch(()=>{});
+try{status=await call('status');render()}catch(e){$('state').textContent='Can’t reach the server'}}
 async function loadHistory(){
   const h=$('histrows'),r=(await call('history',{limit:50})).recent;h.replaceChildren();
   if(!r.length) h.append(el('div','empty','Nothing yet.'));

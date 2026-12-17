@@ -66,6 +66,7 @@ Then ask Claude: *"Can you connect to my iPhone?"*
 
 - **[Setup](docs/SETUP.md)**: server, Tailscale, ChatGPT, the app, notifications
 - **[Security](docs/SECURITY.md)**: how to lock it down, and who can see what
+- **[Checking that it's working](docs/VERIFY.md)**: let your server check the pin with Life360, use ChatGPT's precise location, or neither
 - **[Tests](docs/TESTING.md)**: ten checks to run on your phone, including Wi-Fi to cellular
 
 ## Being honest about it

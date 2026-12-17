@@ -369,6 +369,92 @@ class AlertTests(unittest.TestCase):
                                        "Back to your real location"])
 
 
+class VerifyTests(unittest.TestCase):
+    def setUp(self):
+        import location_mcp as m
+        from unittest import mock
+        self.m = m
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = mock.patch.object(m, "STATE_DIR", Path(tmp.name)); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(m, "notify"); self.sent = p.start(); self.addCleanup(p.stop)
+        self.plan = {"latitude": 10.0, "longitude": 20.0, "until": 9e12}
+        self.v = m.Verifier()
+        self.v.reset("k", 0)
+
+    def titles(self):
+        return [c.args[0] for c in self.sent.call_args_list]
+
+    def test_parsing(self):
+        p = self.m.parse_sample
+        self.assertEqual(p("x [Transport] - Sending sample: 10:11:12.3, 5.0, 10.123456, -20.654321, movement - L"), (10.123456, -20.654321))
+        self.assertEqual(p("x Significant movement location sample received - 10:11:12.3, 65.0, -33.5555, 151.2222 - L"), (-33.5555, 151.2222))
+        self.assertIsNone(p("Sample Points [2]: 10:11:12.3, 5.0, 10.123456, -20.654321"))
+        self.assertIsNone(p("nothing here"))
+
+    def test_right_place_is_quiet(self):
+        for t in (200, 400, 4000):
+            self.v.sample(self.plan, (10.001, 20.001), t)
+        self.assertEqual(self.titles(), [])
+
+    def test_one_odd_reading_is_not_an_alert(self):
+        self.v.sample(self.plan, (11, 21), 200)
+        self.v.sample(self.plan, (10, 20), 230)
+        self.v.tick(1000)
+        self.assertEqual(self.titles(), [])
+
+    def test_wrong_place_alerts_once_then_back(self):
+        self.v.sample(self.plan, (11, 21), 200)
+        for t in (260, 300, 400, 900):
+            self.v.tick(t)
+        self.assertEqual(self.titles(), ["Your location looks WRONG"])
+        self.v.sample(self.plan, (10, 20), 1000)
+        self.assertEqual(self.titles(), ["Your location looks WRONG", "Back on track"])
+
+    def test_grace_after_a_change(self):
+        self.v.sample(self.plan, (11, 21), 60)
+        self.v.tick(1000)
+        self.assertEqual(self.titles(), [])
+
+    def test_on_the_route_while_driving(self):
+        (self.m.STATE_DIR / "route.gpx").write_text('<trkpt lat="10.5" lon="20.5"><trkpt lat="10.6" lon="20.6">')
+        plan = {**self.plan, "stops": [{"arrive_at": 0, "until": 500, "latitude": 10, "longitude": 20},
+                {"miles": 5, "leave_at": 500, "arrive_at": 1500, "until": 9e12, "latitude": 10.6, "longitude": 20.6}]}
+        self.v.sample(plan, (10.5, 20.5), 1000)
+        self.v.tick(1200)
+        self.assertEqual(self.titles(), [])
+        self.v.sample(plan, (10.5, 20.5), 5000)
+        self.v.tick(5200)
+        self.assertEqual(self.titles(), ["Your location looks WRONG"])
+
+    def test_each_stop_has_its_own_wander(self):
+        plan = {**self.plan, "wander_meters": 0, "stops": [
+            {"arrive_at": 0, "until": 5000, "latitude": 10, "longitude": 20, "wander_meters": 1500},
+            {"arrive_at": 5000, "until": 9e12, "latitude": 12, "longitude": 22, "wander_meters": 0}]}
+        self.v.sample(plan, (10.011, 20), 1000)
+        self.v.tick(1200)
+        self.assertEqual(self.titles(), [])
+        self.v.sample(plan, (12.011, 22), 8000)
+        self.v.tick(8200)
+        self.assertEqual(self.titles(), ["Your location looks WRONG"])
+
+    def test_previous_stop_is_fine_just_after_a_switch(self):
+        plan = {**self.plan, "stops": [{"arrive_at": 0, "until": 5000, "latitude": 10, "longitude": 20},
+                {"arrive_at": 5000, "until": 9e12, "latitude": 12, "longitude": 22}]}
+        self.v.sample(plan, (10, 20), 5060)
+        self.v.tick(5300)
+        self.assertEqual(self.titles(), [])
+
+    def test_blind_for_half_an_hour(self):
+        self.v.reachable(False, 1000)
+        self.v.tick(2000)
+        self.assertEqual(self.titles(), [])
+        self.v.reachable(False, 2500)
+        self.v.tick(2900)
+        self.v.tick(5000)
+        self.assertEqual(self.titles(), ["Can't verify your location"])
+
+
 class SpeedTests(unittest.TestCase):
     def test_road_classes(self):
         import location_mcp as m
@@ -465,7 +551,7 @@ class WebTests(unittest.TestCase):
                         time.sleep(0.1)
                 code, reply = post(f"/{token}/mcp", "tools/list")
                 self.assertEqual({t["name"] for t in reply["result"]["tools"]},
-                                 {"set_location", "drive", "plan_day", "history", "turn_off", "status", "check_connection",
+                                 {"set_location", "drive", "plan_day", "history", "verify_location", "turn_off", "status", "check_connection",
                                   "save_place", "list_places", "delete_place"})
                 _, reply = post(f"/{token}/mcp", "tools/call", {"name": "set_location", "arguments":
                                 {"latitude": 1, "longitude": 1, "hours": 1, "route": "remote", "address": "x"}})

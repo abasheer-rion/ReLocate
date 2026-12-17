@@ -24,6 +24,8 @@ For the most isolation, use **Tailscale only** and control it from the app.
 
 A history of changes, including coordinates, is kept on your server in `history.jsonl`, and connected assistants can read it.
 
+If you turn on [verification](VERIFY.md), the server reads the Life360 app's log from your phone while a fake location is on. It keeps the verdict and a distance, not the log or the coordinates.
+
 No ReLocate server exists. There is no account and no analytics.
 
 ## Checklist

@@ -112,6 +112,7 @@ Read [Security](SECURITY.md) before you do this step.
 | `LOCATION_BENCH_PYTHON` | Python that has pymobiledevice3. Default: `python` next to the helper |
 | `LOCATION_BENCH_ADDRESS` | The phone's Tailscale address. Callers can't change it |
 | `LOCATION_BENCH_UDID` | Only act on this iPhone (for the local Wi-Fi route) |
+| `LOCATION_BENCH_VERIFY` | Set to `life360` to have the server check the pin. See [Checking that it's working](VERIFY.md) |
 | `LOCATION_BENCH_TZ` | Time zone for times in notifications, e.g. `America/Chicago` |
 | `LOCATION_BENCH_NTFY_FILE` | File holding your ntfy topic URL |
 | `LOCATION_BENCH_STATE` | Where state and saved places live. Default `~/.local/state/location-bench-mcp` |
