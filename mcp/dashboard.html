@@ -55,6 +55,7 @@ code{background:var(--bg);padding:1px 5px;border-radius:5px;font-size:14px}
  <button data-s="schedule"><i>◷</i>Scheduled</button>
  <button data-s="history"><i>≡</i>History</button>
  <button data-s="places"><i>★</i>Places</button>
+ <button data-s="health"><i>♥</i>Health</button>
  <button data-s="tools"><i>⚒</i>Tools</button>
  <button data-s="alerts"><i>◔</i>Notifications</button>
  <button data-s="tests"><i>✓</i>Tests</button>
@@ -119,6 +120,16 @@ code{background:var(--bg);padding:1px 5px;border-radius:5px;font-size:14px}
   <label class="f" for="pcoord">Coordinates from Maps</label><input id="pcoord" placeholder="30.2672, -97.7431">
   <button class="btn" id="psave">Save place</button>
  </div>
+</section>
+<section id="health">
+ <h1>Health</h1>
+ <div class="card">
+  <div class="row"><div class="grow"><span id="diag">Not checked yet</span><small id="diagsub"></small></div><button class="btn quiet small" id="diagrun">Check everything</button></div>
+ </div>
+ <h2>Each part</h2><div class="card" id="parts"><div class="empty">Tap Check everything.</div></div>
+ <h2>When it was up and down (last 7 days)</h2><div class="card" id="uprows"><div class="empty">Nothing yet.</div></div>
+ <h2>Recent alerts</h2><div class="card" id="alertrows"><div class="empty">None yet.</div></div>
+ <h2>What changed</h2><div class="card" id="newrows"></div>
 </section>
 <section id="tools"><h1>Tools available</h1><div class="card" id="toolrows"></div></section>
 <section id="alerts">
@@ -209,6 +220,21 @@ async function loadHistory(){
   r.reverse().forEach(x=>h.append(row(x.what.replace(/_/g,' '),
     new Date(x.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' · '+x.from+(x.failed?' · failed: '+x.failed:x.details?' · '+x.details:''))));
 }
+async function loadHealth(){
+  const [t,u,w,al]=await Promise.all([call('troubleshoot'),call('uptime',{days:7}),call('whats_new'),call('alerts',{limit:15})]);
+  $('diag').textContent=t.diagnosis;$('diagsub').textContent=t.what_to_do.join(' ');
+  const p=$('parts');p.replaceChildren();
+  t.checks.forEach(c=>{const d=el('span','dot'+(c.ok===true?' g':c.ok===false?' r':''));p.append(row(c.part,c.detail,d))});
+  const r=$('uprows');r.replaceChildren();
+  r.append(row(u.now.charAt(0).toUpperCase()+u.now.slice(1),u.availability_percent===null?'No data yet':u.availability_percent+'% up · held '+u.held_for+' · down '+u.down_for));
+  u.outages.slice().reverse().forEach(o=>r.append(row('Down '+o.minutes+' min, from '+o.from,(o.reason||'')+(o.ended?' · '+o.ended:''))));
+  const ar=$('alertrows');ar.replaceChildren();
+  if(!al.alerts.length) ar.append(el('div','empty','None yet.'));
+  al.alerts.slice().reverse().forEach(a=>ar.append(row(a.title,new Date(a.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' · '+a.message.replace(/\n/g,' '))));
+  const n=$('newrows');n.replaceChildren();
+  w.new_since_then.forEach(v=>n.append(row('Version '+v.version,v.changes.join(' · '))));
+}
+$('diagrun').onclick=()=>loadHealth().catch(e=>toast(e.message));
 async function loadPlaces(){places=(await call('list_places')).places;renderPlaces()}
 async function act(fn,done){
   if(busy)return;busy=true;document.querySelectorAll('.btn').forEach(b=>b.setAttribute('disabled',''));
@@ -225,6 +251,7 @@ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#nav button,section').forEach(x=>x.classList.remove('on'));
   b.classList.add('on');$(b.dataset.s).classList.add('on');
   if(b.dataset.s==='history') loadHistory().catch(e=>toast(e.message));
+  if(b.dataset.s==='health') loadHealth().catch(e=>toast(e.message));
 });
 $('power').onclick=()=>{
   if(status.phase==='off'||status.phase==='failed_to_start'){$('where').focus();toast('Pick a place below, then tap Put me here');return}

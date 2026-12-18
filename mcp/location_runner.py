@@ -15,6 +15,9 @@ from pymobiledevice3.services.dvt.instruments.location_simulation_base import (
 )
 
 
+RESUME = os.environ.get("LOCATION_BENCH_RESUME") == "1"
+
+
 def version(filename):
     st = os.stat(filename)
     return f"{st.st_ino}:{st.st_mtime_ns}"
@@ -32,11 +35,17 @@ async def follow(self, filename, *args, **kwargs):
     while True:
         playing = version(filename)
         offset, acked = None, False
-        for point in iter_gpx_track_points(filename):
+        points = list(iter_gpx_track_points(filename))
+        if first and RESUME:
+            # Reconnecting after a drop: the plan kept its clock. Skip to where it is now instead of replaying it.
+            now = datetime.now(timezone.utc)
+            due = sum(1 for p in points if p.time <= now)
+            points = points[max(due - 1, 0):]
+        for point in points:
             if offset is None:
                 # Connecting took time: the first track starts now, rather than racing to catch up.
                 late = datetime.now(timezone.utc) - point.time
-                offset = max(late, late * 0) if first else late * 0
+                offset = max(late, late * 0) if first and not RESUME else late * 0
             # Absolute timestamps: sleeping to each one doesn't accumulate drift.
             while version(filename) == playing:
                 wait = (point.time + offset - datetime.now(timezone.utc)).total_seconds()

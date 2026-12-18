@@ -80,6 +80,7 @@ class MCPTests(unittest.TestCase):
                "LOCATION_BENCH_ROUTER": "http://127.0.0.1:9", "LOCATION_BENCH_OVERPASS": "http://127.0.0.1:9",
                "LOCATION_BENCH_TIMEOUT": "4", "LOCATION_BENCH_RETRY": "0.5", **self.extra_env}
         env.pop("PYTHONUNBUFFERED", None)
+        self.env = env
         self.server = subprocess.Popen([sys.executable, str(Path(__file__).with_name("location_mcp.py"))],
                                        env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.addCleanup(self.stop_server)
@@ -405,11 +406,75 @@ class VerifyTests(unittest.TestCase):
 
     def test_wrong_place_alerts_once_then_back(self):
         self.v.sample(self.plan, (11, 21), 200)
-        for t in (260, 300, 400, 900):
+        self.v.sample(self.plan, (11, 21), 260)
+        for t in (300, 400, 900):
             self.v.tick(t)
         self.assertEqual(self.titles(), ["Your location looks WRONG"])
         self.v.sample(self.plan, (10, 20), 1000)
         self.assertEqual(self.titles(), ["Your location looks WRONG", "Back on track"])
+
+    def test_one_bad_reading_then_silence_is_not_an_alert(self):
+        self.v.sample(self.plan, (11, 21), 200)
+        self.v.tick(5000)
+        self.assertEqual(self.titles(), [])
+
+    def test_old_readings_are_ignored(self):
+        import os
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 18, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+        line = "Sending sample: {}, 5.0, 10.123456, -20.654321, movement"
+        self.assertEqual(self.m.fresh_sample(line.format("12:00:05.0"), now), (10.123456, -20.654321))
+        self.assertEqual(self.m.fresh_sample(line.format("11:58:30.0"), now), (10.123456, -20.654321))
+        self.assertIsNone(self.m.fresh_sample(line.format("11:30:00.0"), now))
+        self.assertIsNone(self.m.fresh_sample(line.format("14:00:00.0"), now))
+        self.assertEqual(self.m.fresh_sample(line.format("garbage"), now), (10.123456, -20.654321))
+
+    def test_one_reading_logged_twice_is_one_reading(self):
+        self.v.sample(self.plan, (11, 21), 200)
+        self.v.sample(self.plan, (11, 21), 200.5)
+        self.v.tick(300)
+        self.assertEqual(self.titles(), [])
+
+    def test_uptime_ignores_what_ended_before_the_window(self):
+        import json, time
+        now = time.time()
+        rows = [{"at": now - 10 * 86400, "kind": "up"}, {"at": now - 9 * 86400, "kind": "off"}]
+        (self.m.STATE_DIR / "uptime.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        u = self.m.uptime(7)
+        self.assertEqual(u["now"], "no fake location on")
+        self.assertEqual(u["held_for"], "none")
+
+    def test_redaction(self):
+        text = "to 100.64.1.2 and fd7a:115c:a1e0::1234 id 00008000-000A11112222333E at /Users/someone/x /home/someone/y"
+        out = self.m.redact(text)
+        for secret in ("100.64", "fd7a", "00008000", "someone"):
+            self.assertNotIn(secret, out)
+
+    def test_stale_verdict_after_half_an_hour(self):
+        import json, time
+        from unittest import mock
+        (self.m.STATE_DIR / "verify.json").write_text(json.dumps({"verdict": "off", "last_reading_at": time.time() - 4000,
+                                                               "meters_off": 22000, "checked_at": time.time()}))
+        with mock.patch.object(self.m, "VERIFY", True):
+            self.assertEqual(self.m.verification()["verdict"], "stale")
+
+    def test_uptime_counts_outages(self):
+        import json, time
+        now = time.time()
+        rows = [{"at": now - 7200, "kind": "up"}, {"at": now - 3600, "kind": "down", "reason": "helper exited with -9"},
+                {"at": now - 1800, "kind": "up", "why": "reconnected"}, {"at": now - 600, "kind": "off"}]
+        (self.m.STATE_DIR / "uptime.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        u = self.m.uptime(7)
+        self.assertEqual(len(u["outages"]), 1)
+        self.assertEqual(u["outages"][0]["minutes"], 30.0)
+        self.assertEqual(u["outages"][0]["reason"], "helper exited with -9")
+        self.assertEqual(u["availability_percent"], 72.7)
+
+    def test_whats_new_lists_only_newer_releases(self):
+        new = self.m.whats_new({"seen_version": "2026.12.17"})
+        self.assertEqual([r["version"] for r in new["new_since_then"]], [self.m.RELEASES[0][0]])
+        self.assertEqual(self.m.whats_new({"seen_version": self.m.VERSION})["new_since_then"], [])
+        self.assertIn("troubleshoot", self.m.whats_new({})["tools"])
 
     def test_grace_after_a_change(self):
         self.v.sample(self.plan, (11, 21), 60)
@@ -424,6 +489,7 @@ class VerifyTests(unittest.TestCase):
         self.v.tick(1200)
         self.assertEqual(self.titles(), [])
         self.v.sample(plan, (10.5, 20.5), 5000)
+        self.v.sample(plan, (10.5, 20.5), 5100)
         self.v.tick(5200)
         self.assertEqual(self.titles(), ["Your location looks WRONG"])
 
@@ -435,6 +501,7 @@ class VerifyTests(unittest.TestCase):
         self.v.tick(1200)
         self.assertEqual(self.titles(), [])
         self.v.sample(plan, (12.011, 22), 8000)
+        self.v.sample(plan, (12.011, 22), 8100)
         self.v.tick(8200)
         self.assertEqual(self.titles(), ["Your location looks WRONG"])
 
@@ -453,6 +520,121 @@ class VerifyTests(unittest.TestCase):
         self.v.tick(2900)
         self.v.tick(5000)
         self.assertEqual(self.titles(), ["Can't verify your location"])
+
+
+class ReliabilityTests(MCPTests):
+    extra_env = {"LOCATION_BENCH_ALERT_AFTER": "1", "LOCATION_BENCH_PROBE_FIRST": "1"}
+
+    def test_reconnects_by_itself_and_logs_the_outage(self):
+        import signal
+        self.set(hours=1)
+        self.wait_for("on")
+        (self.root / "unreachable").touch()
+        os.kill(json.loads((self.root / "state" / "state.json").read_text())["helper_pid"], signal.SIGKILL)
+        down = self.wait_for("reconnecting")
+        self.assertIn("warning", down)
+        diagnosis = self.call("troubleshoot")
+        self.assertIn("down since", diagnosis["diagnosis"])
+        self.assertTrue(diagnosis["what_to_do"])
+        (self.root / "unreachable").unlink()
+        self.wait_for("on")
+        outage = self.call("uptime")["outages"]
+        self.assertEqual(len(outage), 1)
+        self.assertIn("helper exited", outage[0]["reason"])
+        self.assertTrue((self.root / "pin").exists())
+        log = (self.root / "state" / "helper.log").read_text()
+        self.assertIn("link lost", log)
+        self.assertIn("reconnected after", log)
+
+    def test_change_while_down_is_kept_and_applied_on_reconnect(self):
+        import signal
+        self.set(hours=1)
+        self.wait_for("on")
+        (self.root / "unreachable").touch()
+        os.kill(json.loads((self.root / "state" / "state.json").read_text())["helper_pid"], signal.SIGKILL)
+        self.wait_for("reconnecting")
+        moved = self.call("set_location", latitude=48.8566, longitude=2.3522, hours=1)
+        self.assertIn("starts by itself", moved["warning"])
+        (self.root / "unreachable").unlink()
+        self.wait_for("on")
+        for _ in range(50):
+            if (self.root / "pin").exists() and (self.root / "pin").read_text().startswith("48.85"):
+                break
+            time.sleep(0.2)
+        self.assertTrue((self.root / "pin").read_text().startswith("48.85"))
+
+    def test_alerts_are_readable_through_the_tool(self):
+        import signal
+        self.set(hours=1)
+        self.wait_for("on")
+        (self.root / "unreachable").touch()
+        os.kill(json.loads((self.root / "state" / "state.json").read_text())["helper_pid"], signal.SIGKILL)
+        self.wait_for("reconnecting")
+        for _ in range(40):
+            titles = [a["title"] for a in self.call("alerts")["alerts"]]
+            if "Fake location DROPPED" in titles:
+                break
+            time.sleep(0.25)
+        self.assertIn("Fake location DROPPED", titles)
+        self.assertEqual(self.call("alerts", since_hours=0.001)["alerts"][-1]["title"], "Fake location DROPPED")
+
+    def test_update_hands_the_session_to_a_new_worker(self):
+        self.set(hours=1)
+        self.wait_for("on")
+        path = self.root / "state" / "state.json"
+        old = json.loads(path.read_text())
+        old.pop("worker_version", None)  # what a session started by an older version looks like
+        path.write_text(json.dumps(old))
+        done = subprocess.run([sys.executable, str(Path(__file__).with_name("location_mcp.py")), "--adopt-now"],
+                              env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.strip(), "True", done.stderr)
+        for _ in range(60):
+            state = json.loads(path.read_text())
+            if state["phase"] == "on" and state.get("worker_version"):
+                break
+            time.sleep(0.25)
+        self.assertEqual(state["phase"], "on")
+        self.assertNotEqual(state["helper_pid"], old["helper_pid"])
+        self.assertIn("Location re-applied after the update", [a["title"] for a in self.call("alerts")["alerts"]])
+        self.assertTrue((self.root / "pin").exists())
+        self.call("turn_off")
+        self.assertEqual(self.wait_for("off")["phase"], "off")
+
+    def test_troubleshoot_when_nothing_is_on(self):
+        self.assertIn("Nothing is on", self.call("troubleshoot")["diagnosis"])
+
+
+class ResumeTests(unittest.TestCase):
+    def test_runner_resumes_where_the_plan_is_now(self):
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            now = datetime.now(timezone.utc)
+            def pt(lat, secs):
+                return f'<trkpt lat="{lat}" lon="1.0"><time>{(now + timedelta(seconds=secs)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]}Z</time></trkpt>\n'
+            gpx = root / "route.gpx"
+            gpx.write_text("<gpx>" + pt(10, -100) + pt(11, -50) + pt(12, 3) + "</gpx>")
+            env = {**os.environ, "FAKE_ROOT": tmp, "PYTHONPATH": install_fake_package(root), "LOCATION_BENCH_RESUME": "1"}
+            proc = subprocess.Popen([sys.executable, str(Path(__file__).with_name("location_runner.py")), "play", str(gpx)],
+                                    env=env, stdout=subprocess.PIPE, text=True)
+            try:
+                proc.stdout.readline()
+                self.assertTrue((root / "pin").read_text().startswith("11.0"))  # not 10.0: the plan is already past that
+                for _ in range(40):
+                    if (root / "pin").read_text().startswith("12.0"):
+                        break
+                    time.sleep(0.2)
+                self.assertTrue((root / "pin").read_text().startswith("12.0"))  # and the next point arrives on its own clock
+            finally:
+                proc.kill()
+                proc.wait()
+                proc.stdout.close()
+
+
+for _name in dir(MCPTests):  # only the tests defined above, not the ones inherited from MCPTests
+    if _name.startswith("test_") and _name not in ReliabilityTests.__dict__:
+        setattr(ReliabilityTests, _name, None)
 
 
 class SpeedTests(unittest.TestCase):
@@ -552,7 +734,7 @@ class WebTests(unittest.TestCase):
                 code, reply = post(f"/{token}/mcp", "tools/list")
                 self.assertEqual({t["name"] for t in reply["result"]["tools"]},
                                  {"set_location", "drive", "plan_day", "history", "verify_location", "turn_off", "status", "check_connection",
-                                  "save_place", "list_places", "delete_place"})
+                                  "save_place", "list_places", "delete_place", "whats_new", "troubleshoot", "uptime", "alerts"})
                 _, reply = post(f"/{token}/mcp", "tools/call", {"name": "set_location", "arguments":
                                 {"latitude": 1, "longitude": 1, "hours": 1, "route": "remote", "address": "x"}})
                 self.assertIn("only the wifi route", reply["result"]["content"][0]["text"])

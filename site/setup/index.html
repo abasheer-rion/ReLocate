@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up ReLocate on a Mac or Linux server</title>
+<meta name="description" content="Step by step setup for ReLocate, the free open source iPhone location changer. Turn on Developer Mode, install Tailscale, pair the phone and run one script.">
+<link rel="canonical" href="https://relocate.endyland.com/setup/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ReLocate">
+<meta property="og:title" content="Set up ReLocate on a Mac or Linux server">
+<meta property="og:description" content="Step by step setup for ReLocate, the free open source iPhone location changer. Turn on Developer Mode, install Tailscale, pair the phone and run one script.">
+<meta property="og:url" content="https://relocate.endyland.com/setup/">
+<meta property="og:image" content="https://relocate.endyland.com/img/social.png">
+<meta property="og:image:alt" content="ReLocate: change your iPhone's location by asking ChatGPT or Claude. Free and open source.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "HowTo", "name": "Set up ReLocate", "description": "Install ReLocate on a Mac or Linux server and connect it to your iPhone.", "totalTime": "PT30M", "tool": [{"@type": "HowToTool", "name": "iPhone on iOS 17 or later"}, {"@type": "HowToTool", "name": "A Mac or Linux computer that stays on"}, {"@type": "HowToTool", "name": "Tailscale (free)"}], "step": [{"@type": "HowToStep", "name": "Turn on Developer Mode", "text": "On the iPhone open Settings, Privacy and Security, Developer Mode. Turn it on and restart."}, {"@type": "HowToStep", "name": "Install Tailscale", "text": "Install Tailscale on the phone and on the computer that will run ReLocate. Sign in to the same account on both."}, {"@type": "HowToStep", "name": "Get the code", "text": "Run: git clone https://github.com/abasheer-rion/ReLocate"}, {"@type": "HowToStep", "name": "Pair the phone", "text": "Plug the phone in once and run ./pair.sh. Tap Trust on the phone."}, {"@type": "HowToStep", "name": "Run setup", "text": "Run ./setup.sh with the phone's Tailscale address. It installs what it needs and starts the server."}, {"@type": "HowToStep", "name": "Open the web page", "text": "Open the private link that setup prints and add it to your home screen."}, {"@type": "HowToStep", "name": "Connect ChatGPT or Claude (optional)", "text": "Add the same link as an MCP connector so the assistant can use it."}]}]</script>
+</head>
+<body>
+<header><div class="wrap"><a class="brand" href="/">ReLocate</a>
+<nav aria-label="Main"><a href="/setup/">Setup</a><a href="/#faq">Questions</a><a href="https://github.com/abasheer-rion/ReLocate">GitHub</a></nav></div></header>
+<main class="wrap">
+<h1>Set up ReLocate</h1>
+<p class="lead">About 10 minutes on a Mac and about 30 with a Linux server. Apple requires a few steps on the phone to be done by hand. Everything else is a script.</p>
+<div class="facts"><p><strong>You need:</strong> an iPhone on iOS 17 or later, a Mac or Linux computer that stays on, a free Tailscale account, and a USB cable for the one-time pairing.</p></div>
+<h2>1. Turn on Developer Mode</h2>
+<p>On the iPhone, open Settings, then Privacy and Security, then Developer Mode. Turn it on. The phone restarts and asks you to confirm.</p>
+<h2>2. Install Tailscale</h2>
+<p>Install <a href="https://tailscale.com/download">Tailscale</a> on the iPhone and on the computer that will run ReLocate. Sign in to the same account on both. Note the phone's Tailscale address. It starts with 100.</p>
+<h2>3. Get the code</h2>
+<pre>git clone https://github.com/abasheer-rion/ReLocate
+cd ReLocate</pre>
+<h2>4. Pair the phone, once</h2>
+<p>Plug the phone into the computer, unlock it and tap Trust. Then run this. If your server is a different machine, add its login, for example <code>user@your-server</code>.</p>
+<pre>./pair.sh</pre>
+<h2>5. Run setup</h2>
+<p>On the machine that will run ReLocate:</p>
+<pre>./setup.sh --phone 100.x.x.x --tz America/New_York</pre>
+<p>This installs what it needs, creates your private link, starts the server and checks that it can reach your phone. Add <code>--tailscale-serve</code> to make the web page reachable only from your own devices. Add <code>--ntfy URL</code> for push alerts.</p>
+<h2>6. Use it</h2>
+<p>Open the link that setup prints and add it to your home screen from Safari. To use ChatGPT or Claude, add the same link as a connector. The <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SETUP.md">full setup guide</a> has the connector steps and Tailscale details.</p>
+<h2>If something fails</h2>
+<ul>
+<li>Run the connection check in the web page. It says what to fix.</li>
+<li>Starting needs the phone unlocked, on Wi-Fi, with Tailscale on.</li>
+<li>Ask your assistant to run troubleshoot. It checks each part and says what to do.</li>
+<li>Open an issue on <a href="https://github.com/abasheer-rion/ReLocate/issues">GitHub</a>.</li>
+</ul>
+<p>Read the <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">security notes</a> before you put it on a public address. The setup above keeps it private to your own devices.</p>
+
+</main>
+<footer><div class="wrap">
+<p>ReLocate is free, open source software. <a href="https://github.com/abasheer-rion/ReLocate">Source code on GitHub</a> · <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">Security</a> · <a href="https://github.com/abasheer-rion/ReLocate/issues">Report a problem</a></p>
+<p>Not affiliated with Apple, OpenAI, Anthropic, Tailscale or Life360. Those names belong to their owners.</p>
+</div></footer>
+</body>
+</html>

@@ -15,7 +15,8 @@ Self-hosted. No jailbreak. Turns itself back off.
 - **Free and open source.** No subscription, no trial, no account.
 - **Runs on your own machine.** Your location never passes through a service anyone else runs.
 - **A whole day from one sentence.** Stay here, drive there at realistic speeds, drive home.
-- **It checks itself.** Notifications, a history, and an optional check that your phone really reports the pin.
+- **It checks itself.** Push alerts that say why, a history, and an optional check that your phone really reports the pin.
+- **It reconnects by itself.** If the phone drops off Wi-Fi or Tailscale, the pin is put back when the phone answers. Updates re-apply it too.
 
 ## What you can say
 
@@ -82,6 +83,7 @@ Apple requires the iPhone steps (Developer Mode, Trust, pairing) to be done by h
 - **[Setup](docs/SETUP.md)**: server, Tailscale, ChatGPT, the app, notifications
 - **[Security](docs/SECURITY.md)**: how to lock it down, and who can see what
 - **[Checking that it's working](docs/VERIFY.md)**: let your server check the pin with Life360, use ChatGPT's precise location, or neither
+- **[Troubleshooting](docs/TROUBLESHOOTING.md)**: what each alert means, the tools your assistant can use, updating
 - **[Tests](docs/TESTING.md)**: ten checks to run on your phone, including Wi-Fi to cellular
 
 ## Being honest about it
@@ -93,5 +95,7 @@ Apple requires the iPhone steps (Developer Mode, Trust, pairing) to be done by h
 - It's for a phone you own. Follow the law and the terms of the apps you use.
 
 ---
+
+Website: [relocate.endyland.com](https://relocate.endyland.com) (its source is in [site/](site/)). Licensed under [MIT](LICENSE).
 
 If it's useful to you, a ⭐ helps other people find it. Issues and pull requests are welcome.

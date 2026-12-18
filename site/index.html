@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReLocate: free, open source iPhone location changer for ChatGPT and Claude</title>
+<meta name="description" content="Free, open source software that changes your own iPhone's GPS location. Ask ChatGPT or Claude to set a place, drive between two places or schedule a day. You run it yourself.">
+<link rel="canonical" href="https://relocate.endyland.com/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ReLocate">
+<meta property="og:title" content="ReLocate: free, open source iPhone location changer for ChatGPT and Claude">
+<meta property="og:description" content="Free, open source software that changes your own iPhone's GPS location. Ask ChatGPT or Claude to set a place, drive between two places or schedule a day. You run it yourself.">
+<meta property="og:url" content="https://relocate.endyland.com/">
+<meta property="og:image" content="https://relocate.endyland.com/img/social.png">
+<meta property="og:image:alt" content="ReLocate: change your iPhone's location by asking ChatGPT or Claude. Free and open source.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "ReLocate", "description": "Free, open source software that changes the GPS location of your own iPhone. Ask ChatGPT or Claude to set a place, drive along real roads or turn it off. You run it yourself on a Mac or Linux server.", "applicationCategory": "UtilitiesApplication", "applicationSubCategory": "iPhone location simulator", "operatingSystem": "Runs on macOS or Linux, controls iOS 17 and later", "url": "https://relocate.endyland.com/", "downloadUrl": "https://github.com/abasheer-rion/ReLocate", "codeRepository": "https://github.com/abasheer-rion/ReLocate", "installUrl": "https://github.com/abasheer-rion/ReLocate", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Set your iPhone to any place for a set time", "Drive between two places along real roads at realistic speeds", "Schedule a whole day of stops", "Works from ChatGPT and Claude through MCP", "Push alerts and a history of changes", "Checks that the phone really reports the fake location (optional, with Life360)"]}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. There is no price, no trial and no account. The code is open source, so you run your own copy. The only cost is the computer it runs on, which can be one you already own."}}, {"@type": "Question", "name": "What do I need to run it?", "acceptedAnswer": {"@type": "Answer", "text": "An iPhone on iOS 17 or later, and a computer that stays on while you use it. A small Linux server is best because it keeps working when your laptop is closed. A Mac also works. Setup takes about 10 minutes on a Mac and about 30 with a server."}}, {"@type": "Question", "name": "Does it work on Android?", "acceptedAnswer": {"@type": "Answer", "text": "No. It only works with iPhone."}}, {"@type": "Question", "name": "Do I need to jailbreak my iPhone?", "acceptedAnswer": {"@type": "Answer", "text": "No. You turn on Developer Mode in Settings, plug the phone in once to pair it, and that is all."}}, {"@type": "Question", "name": "Why isn't it on the App Store?", "acceptedAnswer": {"@type": "Answer", "text": "Apple does not let any app set the phone's location. ReLocate runs on your own computer and talks to the phone through the same developer tools Xcode uses. You use it through a web page you add to your home screen."}}, {"@type": "Question", "name": "Can I use it from ChatGPT or Claude?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. ReLocate works as an MCP connector, so ChatGPT or Claude can set a place, start a drive or turn it off when you ask. You can also use the web page without an assistant."}}, {"@type": "Question", "name": "Does it keep working when I leave Wi-Fi?", "acceptedAnswer": {"@type": "Answer", "text": "A session that is already running usually survives a switch to cellular, but not always. Starting a session needs the phone on Wi-Fi. If the connection drops, ReLocate sends you an alert and reconnects by itself when the phone is reachable again."}}, {"@type": "Question", "name": "Which apps see the fake location?", "acceptedAnswer": {"@type": "Answer", "text": "Apps read the location the phone reports, so they see the fake one. I have checked it in Apple Maps. I have not fully tested what Life360 or Find My show on another person's account, so check that yourself before relying on it."}}, {"@type": "Question", "name": "What can go wrong?", "acceptedAnswer": {"@type": "Answer", "text": "If the phone restarts or dies, or Tailscale turns off, your real location shows. ReLocate tells you when it notices. Emergency calls also use the phone's location, so tell the operator your address out loud if you need help."}}, {"@type": "Question", "name": "Is my location sent to anyone?", "acceptedAnswer": {"@type": "Answer", "text": "No. The server is yours and the phone connects to it over your own Tailscale network. The only outside service is optional push alerts, which carry place names you choose and no coordinates."}}, {"@type": "Question", "name": "Is it legal?", "acceptedAnswer": {"@type": "Answer", "text": "It is meant for your own phone. Follow the laws where you live and the rules of any app you use it with."}}]}]</script>
+</head>
+<body>
+<header><div class="wrap"><a class="brand" href="/">ReLocate</a>
+<nav aria-label="Main"><a href="/setup/">Setup</a><a href="/#faq">Questions</a><a href="https://github.com/abasheer-rion/ReLocate">GitHub</a></nav></div></header>
+<main class="wrap">
+<h1>Change your iPhone's location by asking ChatGPT or Claude</h1>
+<p class="lead">ReLocate is free, open source software. You run it on your own computer or server, and it sets the GPS location on your own iPhone. You can ask for a place, a drive between two places, or a whole day of stops.</p>
+<p><a class="btn" href="/setup/">Set it up</a><a class="btn alt" href="https://github.com/abasheer-rion/ReLocate">View the code on GitHub</a></p>
+<div class="facts">
+<p><strong>Price:</strong> free. No account, no trial, no subscription.</p>
+<p><strong>Works with:</strong> iPhone on iOS 17 or later. Runs on a Mac or a Linux server.</p>
+<p><strong>License:</strong> open source (MIT).</p>
+</div>
+<h2>Why it is free</h2>
+<p>ReLocate has no company behind it and no servers of ours that you connect to. You install it on a machine you control, so the only cost is the machine. If you already have a Mac or an old laptop, that is nothing. A small cloud server costs a few dollars a month. Similar apps charge by the week or a one-time fee for what is the same set of Apple developer tools. Because you run it yourself, there is nothing for us to charge for.</p>
+<h2>What you can ask for</h2>
+<table>
+<tr><th>You say</th><th>What happens</th></tr>
+<tr><td>Put me in Chicago for 3 hours</td><td>Your iPhone reports Chicago, then goes back to your real location.</td></tr>
+<tr><td>Drive me from home to school</td><td>The location moves along real roads. About 20 mph on neighborhood streets, 45 on main roads and 75 on highways, with stops at some red lights.</td></tr>
+<tr><td>Stay here tonight, drive to the convention center in the morning, then drive home</td><td>One schedule that your server runs by itself.</td></tr>
+<tr><td>Stay here until I say so</td><td>No timer. It stays until you turn it off.</td></tr>
+<tr><td>Is it working?</td><td>Says what is on and whether the phone agrees.</td></tr>
+<tr><td>Turn it off</td><td>Your real location comes back.</td></tr>
+</table>
+<p>You get a push notification when it turns on, changes, arrives, turns off or loses the connection.</p>
+<h2>How it works</h2>
+<ol>
+<li>You install ReLocate on a computer that stays on, and pair your iPhone with it once.</li>
+<li>The computer connects to the phone over Tailscale, a free private network. It uses the same developer service that Xcode uses to test location.</li>
+<li>You ask ChatGPT or Claude, or use the web page, and the computer tells the phone where it is.</li>
+</ol>
+<p>Because the computer holds the connection, your laptop can be closed and the location stays set. If the connection drops, ReLocate alerts you and reconnects when the phone is reachable.</p>
+<p><img src="/img/app.webp" width="820" height="520" alt="The ReLocate web page with a switch for the fake location and a form to choose a place, how long to stay, and how much to move around" loading="lazy"></p>
+<h2>What it does not do</h2>
+<ul>
+<li>It does not work on Android.</li>
+<li>Starting a session needs the phone on Wi-Fi.</li>
+<li>If the phone dies, restarts or loses Tailscale, your real location shows.</li>
+<li>It cannot hide that the location is simulated from someone who checks carefully, and it cannot change what a person sees on another account that you have not tested yourself.</li>
+<li>It is early software built and tested on one phone. Very long sessions are not proven.</li>
+</ul>
+<h2 id="faq">Questions</h2>
+<details><summary>Is it really free?</summary><p>Yes. There is no price, no trial and no account. The code is open source, so you run your own copy. The only cost is the computer it runs on, which can be one you already own.</p></details>
+<details><summary>What do I need to run it?</summary><p>An iPhone on iOS 17 or later, and a computer that stays on while you use it. A small Linux server is best because it keeps working when your laptop is closed. A Mac also works. Setup takes about 10 minutes on a Mac and about 30 with a server.</p></details>
+<details><summary>Does it work on Android?</summary><p>No. It only works with iPhone.</p></details>
+<details><summary>Do I need to jailbreak my iPhone?</summary><p>No. You turn on Developer Mode in Settings, plug the phone in once to pair it, and that is all.</p></details>
+<details><summary>Why isn't it on the App Store?</summary><p>Apple does not let any app set the phone's location. ReLocate runs on your own computer and talks to the phone through the same developer tools Xcode uses. You use it through a web page you add to your home screen.</p></details>
+<details><summary>Can I use it from ChatGPT or Claude?</summary><p>Yes. ReLocate works as an MCP connector, so ChatGPT or Claude can set a place, start a drive or turn it off when you ask. You can also use the web page without an assistant.</p></details>
+<details><summary>Does it keep working when I leave Wi-Fi?</summary><p>A session that is already running usually survives a switch to cellular, but not always. Starting a session needs the phone on Wi-Fi. If the connection drops, ReLocate sends you an alert and reconnects by itself when the phone is reachable again.</p></details>
+<details><summary>Which apps see the fake location?</summary><p>Apps read the location the phone reports, so they see the fake one. I have checked it in Apple Maps. I have not fully tested what Life360 or Find My show on another person's account, so check that yourself before relying on it.</p></details>
+<details><summary>What can go wrong?</summary><p>If the phone restarts or dies, or Tailscale turns off, your real location shows. ReLocate tells you when it notices. Emergency calls also use the phone's location, so tell the operator your address out loud if you need help.</p></details>
+<details><summary>Is my location sent to anyone?</summary><p>No. The server is yours and the phone connects to it over your own Tailscale network. The only outside service is optional push alerts, which carry place names you choose and no coordinates.</p></details>
+<details><summary>Is it legal?</summary><p>It is meant for your own phone. Follow the laws where you live and the rules of any app you use it with.</p></details>
+<h2>Get it</h2>
+<p><a class="btn" href="/setup/">Setup steps</a><a class="btn alt" href="https://github.com/abasheer-rion/ReLocate">Source code</a></p>
+
+</main>
+<footer><div class="wrap">
+<p>ReLocate is free, open source software. <a href="https://github.com/abasheer-rion/ReLocate">Source code on GitHub</a> · <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">Security</a> · <a href="https://github.com/abasheer-rion/ReLocate/issues">Report a problem</a></p>
+<p>Not affiliated with Apple, OpenAI, Anthropic, Tailscale or Life360. Those names belong to their owners.</p>
+</div></footer>
+</body>
+</html>

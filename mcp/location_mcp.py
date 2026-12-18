@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 STATE_DIR = Path(os.environ.get("LOCATION_BENCH_STATE", Path.home() / ".local/state/location-bench-mcp"))
@@ -117,6 +117,44 @@ def session_healthy(pid):
             if not found or int(found.group(1)) < STALE_MS:
                 return True
     return False
+
+
+def trace(message):
+    """Dated line in helper.log. Kept across sessions (it used to be wiped each start), trimmed when it grows."""
+    path = STATE_DIR / "helper.log"
+    try:
+        if path.exists() and path.stat().st_size > 200_000:
+            path.write_text("".join(path.read_text(errors="replace").splitlines(True)[-500:]))
+        with open(path, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + message + "\n")
+    except OSError:
+        pass
+
+
+def tailscale_peer():
+    """What Tailscale says about the phone: {"online": bool}, or None if it can't be asked."""
+    if not FIXED_ADDRESS or not shutil.which("tailscale"):
+        return None
+    try:
+        out = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=10, check=True).stdout
+        for peer in (json.loads(out).get("Peer") or {}).values():
+            if FIXED_ADDRESS in (peer.get("TailscaleIPs") or []):
+                return {"online": bool(peer.get("Online"))}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def why_unreachable():
+    """Plain words for why the phone isn't answering, so the alert says what to do."""
+    peer = tailscale_peer()
+    if peer is None:
+        return "I can't tell why. Unlock the phone, join Wi-Fi and check Tailscale is on."
+    if not peer["online"]:
+        return ("Tailscale on your iPhone is offline. Open the Tailscale app (don't force-quit it) "
+                "and check the phone has signal or Wi-Fi.")
+    return ("Your iPhone is online but refusing the connection. That usually means it is on cellular: "
+            "iPhones only allow this on Wi-Fi. Join Wi-Fi and I reconnect by myself.")
 
 
 def end_process(proc):
@@ -226,6 +264,25 @@ def history(limit=30):
     return {"now": describe(read_state()), "time_now": clock(time.time()), "recent": entries[-limit:]}
 
 
+def alerts(args):
+    """Every push alert the server has sent, also kept here so an assistant sees them even if the owner never opened the push."""
+    hours = args.get("since_hours")
+    cutoff = time.time() - float(hours) * 3600 if hours else 0
+    rows = []
+    for e in history(1000)["recent"]:
+        if not e.get("alert"):
+            continue
+        try:
+            when = datetime.fromisoformat(e["at"]).timestamp()
+        except (KeyError, ValueError):
+            continue
+        if when >= cutoff:
+            rows.append({"at": e["at"], "title": e["what"], "message": e.get("details", "")})
+    limit = max(1, min(int(args.get("limit") or 20), 100))
+    return {"now": describe(read_state()), "alerts": rows[-limit:],
+            "note": "These are the same messages the owner got as push notifications. If the latest one is a problem, call troubleshoot."}
+
+
 # --- Verifying the pin -------------------------------------------------------
 # The developer connection can set a location but not read it. Some apps write
 # the location iOS gave them to the system log; Life360 does. With
@@ -236,7 +293,7 @@ VERIFY = os.environ.get("LOCATION_BENCH_VERIFY", "").strip().lower() == "life360
 VERIFY_APP = "Life360"
 VERIFY_CYCLE = 900
 VERIFY_SAMPLE = re.compile(
-    r"(?:Sending sample:|location sample received -)\s*[^,\s]+,\s*[-+]?\d+(?:\.\d+)?,\s*"
+    r"(?:Sending sample:|location sample received -)\s*([^,\s]+),\s*[-+]?\d+(?:\.\d+)?,\s*"
     r"([-+]?\d{1,2}\.\d{3,}),\s*([-+]?\d{1,3}\.\d{3,})")
 
 
@@ -244,8 +301,42 @@ def parse_sample(line):
     found = VERIFY_SAMPLE.search(line)
     if not found:
         return None
-    lat, lon = float(found.group(1)), float(found.group(2))
+    lat, lon = float(found.group(2)), float(found.group(3))
     return (lat, lon) if abs(lat) <= 90 and abs(lon) <= 180 else None
+
+
+def sample_age(line, now):
+    """Seconds since the reading's own time of day, or None if it can't be read. The log doesn't say which
+    time zone it uses, so try the owner's and UTC and take the likelier one."""
+    found = VERIFY_SAMPLE.search(line)
+    clockish = re.fullmatch(r"(\d{1,2}):(\d{2}):(\d{2})(?:\.\d+)?", found.group(1)) if found else None
+    if not clockish:
+        return None
+    zones = [timezone.utc]
+    if os.environ.get("LOCATION_BENCH_TZ"):
+        try:
+            from zoneinfo import ZoneInfo
+            zones.append(ZoneInfo(os.environ["LOCATION_BENCH_TZ"]))
+        except Exception:
+            pass
+    h, m, sec = (int(x) for x in clockish.groups())
+    ages = []
+    for zone in zones:
+        local = datetime.fromtimestamp(now, zone)
+        age = ((local.hour * 3600 + local.minute * 60 + local.second) - (h * 3600 + m * 60 + sec)) % 86400
+        ages.append(age - 86400 if age >= 43200 else age)
+    return min(ages, key=abs)
+
+
+def fresh_sample(line, now):
+    """The reading's position, unless it is clearly an old one the app is only now writing out."""
+    point = parse_sample(line)
+    if not point:
+        return None
+    age = sample_age(line, now)
+    if age is not None and (age > 180 or age < -120):
+        return None
+    return point
 
 
 def meters_between(a, b):
@@ -287,6 +378,19 @@ def expected_wander(plan, now):
     return max([float(s.get("wander_meters", fallback)) for s in near] or [float(fallback)])
 
 
+def log_reading(now, point, distance, good):
+    """Private record of each Life360 reading, so a 'wrong' alert can be checked later. Stays on the server."""
+    try:
+        path = STATE_DIR / "readings.jsonl"
+        if path.exists() and path.stat().st_size > 200_000:
+            path.write_text("".join(path.read_text().splitlines(True)[-600:]))
+        with open(path, "a") as f:
+            f.write(json.dumps({"at": now, "lat": round(point[0], 5), "lon": round(point[1], 5),
+                                "off_m": round(distance), "ok": good}) + "\n")
+    except OSError:
+        pass
+
+
 class Verifier:
     """Turns location samples into at most one 'off' alert and one 'back' alert per incident."""
 
@@ -298,6 +402,8 @@ class Verifier:
         self.key = key
         self.changed_at = now
         self.off_since = None
+        self.off_count = 0
+        self.off_last = None
         self.off_m = 0
         self.alerted = False
         self.seen_at = None
@@ -326,21 +432,27 @@ class Verifier:
         tolerance = max(400, expected_wander(plan, now) + 300)
         self.seen_at = now
         self.off_m = distance
+        log_reading(now, point, distance, distance <= tolerance)
         if distance <= tolerance:
             if self.alerted:
                 notify("Back on track", f"At {clock(now)} your iPhone reported the right location again.")
-            self.off_since, self.alerted = None, False
-        elif self.off_since is None:
-            self.off_since = now
+            self.off_since, self.alerted, self.off_count, self.off_last = None, False, 0, None
+        else:
+            if self.off_since is None:
+                self.off_since = now
+            if self.off_last is None or now - self.off_last >= 30:  # the app logs one reading twice; count it once
+                self.off_count += 1
+                self.off_last = now
         self.tick(now)
 
     def tick(self, now):
-        # One odd reading is not enough: it has to stay wrong for 90 seconds with no good reading in between.
-        if self.off_since is not None and not self.alerted and now - self.off_since >= 90:
+        # One odd reading is not enough: two wrong readings at least 90 seconds apart, with no good reading in between.
+        if self.off_since is not None and not self.alerted and self.off_count >= 2 and now - self.off_since >= 90:
             self.alerted = True
             far = f"{self.off_m / 1609.34:.1f} mi" if self.off_m > 800 else f"{round(self.off_m)} m"
             notify("Your location looks WRONG", f"At {clock(now)} {VERIFY_APP} on your iPhone reported a spot {far} from where "
-                   "you should be. It may be showing your REAL location.\nCheck Maps. To fix: unlock, get on Wi-Fi, turn it off, then set it again.")
+                   f"you should be ({self.off_count} readings in a row). It may be showing your REAL location.\n"
+                   "Check Maps. Say 'troubleshoot' to your assistant to see what the server knows.")
         if self.blind_since is not None and not self.blind_alerted and now - self.blind_since >= 2 * VERIFY_CYCLE:
             self.blind_alerted = True
             notify("Can't verify your location", f"For 30 minutes I haven't been able to read {VERIFY_APP} on your iPhone. "
@@ -394,7 +506,7 @@ def verify_listen(v, pid, plan):
                 *lines, tail = (tail + chunk).split(b"\n")
                 tail = tail[-8192:]
                 for raw in lines:
-                    point = parse_sample(raw.decode("utf-8", "replace"))
+                    point = fresh_sample(raw.decode("utf-8", "replace"), now)
                     if point:
                         v.sample(plan, point, now)
             if now - last >= 10:
@@ -456,16 +568,19 @@ def verification():
     data.pop("checked_at", None)
     if seen:
         data["last_reading"] = f"{clock(seen)} ({how_long(time.time() - seen)} ago)"
+        if time.time() - seen > 1800 and data["verdict"] in ("ok", "off"):
+            data["verdict"] = "stale"
     data["note"] = {"ok": f"{VERIFY_APP} on the phone last reported the right location.",
                     "off": f"{VERIFY_APP} on the phone is reporting the wrong location. It may be the real one.",
                     "cannot_check": f"Can't read {VERIFY_APP} on the phone right now.",
+                    "stale": f"The last {VERIFY_APP} reading is more than 30 minutes old, so this says nothing about now. {VERIFY_APP} only writes when it gets a location update.",
                     "waiting": f"Listening. {VERIFY_APP} only writes when it gets a location update, so a still phone can be quiet for a while."}[data["verdict"]]
     return data
 
 
 def notify(title, message):
     """Push to the owner's phone, if LOCATION_BENCH_NTFY_FILE holds an ntfy topic URL. Never raises."""
-    remember("server", title, details=message)
+    remember("server", title, details=message, alert=True)
     path = os.environ.get("LOCATION_BENCH_NTFY_FILE")
     if not path:
         return
@@ -563,7 +678,8 @@ def send_due_events():
             tmp = STATE_DIR / "events-sent.tmp"
             tmp.write_text(json.dumps({"id": plan["id"], "sent": sent}))
             os.replace(tmp, path)
-            notify(title, message)
+            if now - at <= 600:  # one that came due during an outage is old news by now
+                notify(title, message)
 
 
 def watch_events():
@@ -575,7 +691,12 @@ def watch_events():
         time.sleep(10)
 
 
-def worker(session_id):
+RECONNECT_ALERT_AFTER = float(os.environ.get("LOCATION_BENCH_ALERT_AFTER", "45"))
+PROBE_FIRST = float(os.environ.get("LOCATION_BENCH_PROBE_FIRST", "5"))
+REPEAT_ALERT = float(os.environ.get("LOCATION_BENCH_REPEAT_ALERT", "1800"))
+
+
+def worker(session_id, adopt=False):
     lock = open(STATE_DIR / "worker.lock", "a")
     fcntl.flock(lock, fcntl.LOCK_EX)
     state = read_state()
@@ -583,54 +704,115 @@ def worker(session_id):
         return
     conn = state["conn"]
     stop = STATE_DIR / f"stop-{session_id}"
+    run_log = STATE_DIR / "helper-run.log"
     awake = None
     if shutil.which("caffeinate"):
         awake = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    proc = None
 
     def update(**kw):
         state.update(kw)
         write_state(state)
 
-    def dropped():
-        update(phase="dropped")
-        notify("Fake location DROPPED", f"Noticed at {clock(time.time())}. The server lost its connection to your iPhone, "
-               "so it may be showing your REAL location right now.\nTo fix: unlock the phone, get on Wi-Fi, check Tailscale is on, "
-               "say turn it off, then set the location again.")
-
-    log_path = STATE_DIR / "helper.log"
-    proc = None
-    try:
-        with open(log_path, "w") as log:
+    def connect(resume):
+        """Start the runner and wait until it is following the track. After a drop it resumes where the plan is now."""
+        nonlocal proc
+        env = device_env(state.get("udid"))
+        if resume:
+            env["LOCATION_BENCH_RESUME"] = "1"
+        with open(run_log, "w") as log:
             proc = subprocess.Popen(
-                [PYTHON, str(RUNNER), "developer", "dvt", "simulate-location", "play", *conn,
-                 str(STATE_DIR / "route.gpx")],
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                env=device_env(state.get("udid")))
+                [PYTHON, str(RUNNER), "developer", "dvt", "simulate-location", "play", *conn, str(STATE_DIR / "route.gpx")],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env)
         update(helper_pid=proc.pid)
+        trace(f"helper {proc.pid} started{' (resuming)' if resume else ''}")
         deadline = time.time() + TIMEOUT
         while time.time() < deadline and proc.poll() is None and not stop.exists():
-            if READY in log_path.read_text(errors="replace"):
-                update(phase="on")
-                break
+            if READY in run_log.read_text(errors="replace"):
+                trace(f"helper {proc.pid} ready")
+                return True
             time.sleep(0.2)
-        if state["phase"] == "on":
+        trace(f"helper {proc.pid} did not become ready: " + " | ".join(run_log.read_text(errors="replace").splitlines()[-4:]))
+        end_process(proc)
+        return False
+
+    def lost_helper(reason):
+        """The link is gone: close the dead helper and note why."""
+        trace(f"link lost ({reason}); helper output: " + " | ".join(run_log.read_text(errors="replace").splitlines()[-4:]))
+        end_process(proc)
+
+    try:
+        # After an update the new worker takes over a session the old one was holding: it starts by reconnecting.
+        started = False if adopt else connect(False)
+        if adopt:
+            update(phase="reconnecting", down_since=time.time(), worker_version=VERSION, worker_pid=os.getpid())
+            log_event("down", reason="update")
+        if started or adopt:
+            if started:
+                update(phase="on", confirmed_at=time.time(), worker_version=VERSION, worker_pid=os.getpid())
+                log_event("up", why="started")
             # Wall clock, so time spent asleep still counts toward the timer.
             next_check, bad = time.time() + 30, 0
+            down_since = time.time() if adopt else None
+            alerted_at, updating = None, adopt
+            next_probe, backoff = 0, 5
             while not stop.exists():
-                if time.time() >= read_plan()["until"]:
+                now = time.time()
+                if now >= read_plan()["until"]:
                     # Re-check under the lock: a new destination may be extending the timer right now.
                     with open(STATE_DIR / "plan.lock", "a") as guard:
                         fcntl.flock(guard, fcntl.LOCK_EX)
                         if time.time() >= read_plan()["until"]:
                             update(phase="turning_off")
                             break
-                if proc.poll() is not None and state["phase"] != "dropped":
-                    dropped()
-                if state["phase"] == "on" and time.time() >= next_check:
-                    next_check = time.time() + 30
-                    bad = bad + 1 if session_healthy(proc.pid) is False else 0
-                    if bad >= 2:
-                        dropped()
+                if down_since is None:
+                    lost = None
+                    if proc.poll() is not None:
+                        lost = f"helper exited with {proc.returncode}"
+                    elif now >= next_check:
+                        next_check = now + 30
+                        healthy = session_healthy(proc.pid)
+                        bad = bad + 1 if healthy is False else 0
+                        if healthy:
+                            update(confirmed_at=now)
+                        if bad >= 2:
+                            lost = "no acknowledgement from the phone for 90 s"
+                    if lost:
+                        lost_helper(lost)
+                        down_since, alerted_at, next_probe, backoff, bad = now, None, now + PROBE_FIRST, 5, 0
+                        update(phase="reconnecting", down_since=now)
+                        log_event("down", reason=lost)
+                else:
+                    if alerted_at is None and now - down_since >= RECONNECT_ALERT_AFTER:
+                        reason = why_unreachable()
+                        update(down_reason=reason)
+                        alerted_at = now
+                        notify("Fake location DROPPED", f"Noticed at {clock(now)}. The connection to your iPhone ended, so it may be "
+                               f"showing your REAL location right now.\n{reason}\nI keep trying and will put the fake location back by myself.")
+                    elif alerted_at is not None and now - alerted_at >= REPEAT_ALERT:
+                        alerted_at = now
+                        notify("Still not connected", f"Your iPhone has been unreachable for {how_long(now - down_since)} "
+                               f"(since {clock(down_since)}), so it may be showing your REAL location.\n{why_unreachable()}")
+                    if now >= next_probe:
+                        ok, out = helper(["remote", "rsd-info", *conn], state.get("udid"))
+                        if ok and '"Services"' in out and connect(True):
+                            took = time.time() - down_since
+                            update(phase="on", confirmed_at=time.time(), down_since=None, down_reason=None)
+                            trace(f"reconnected after {round(took)} s")
+                            log_event("up", why="reconnected", down_seconds=round(took))
+                            if updating:
+                                notify("Location re-applied after the update", f"ReLocate {VERSION} is running. Your fake location was put back at "
+                                       f"{clock(time.time())}, about {max(1, round(took))} seconds after the update.")
+                            elif alerted_at is not None:
+                                notify("Fake location is back", f"Reconnected at {clock(time.time())} after {how_long(took)}. "
+                                       "Your iPhone is holding the fake location again.")
+                            updating = False
+                            down_since = alerted_at = None
+                            next_check, bad = time.time() + 30, 0
+                            backoff = 5
+                        else:
+                            backoff = min(backoff * 2, 60)
+                            next_probe = time.time() + backoff
                 time.sleep(0.5)
         else:
             update(phase="failed_to_start")
@@ -638,7 +820,9 @@ def worker(session_id):
         if proc:
             end_process(proc)
         why = state["phase"]
-        update(phase="turning_off", helper_pid=None)
+        update(phase="turning_off", helper_pid=None, down_since=None)
+        if why != "failed_to_start":
+            log_event("off", was=why)
         warned = False
         while not clear(state):
             update(phase="cannot_reach_phone_to_turn_off")
@@ -647,7 +831,8 @@ def worker(session_id):
             if not warned:
                 warned = True
                 notify("Couldn't confirm turn-off", f"At {clock(time.time())} I tried to turn the fake location off but can't reach your iPhone.\n"
-                       "Unlock it, get on Wi-Fi with Tailscale on. I retry by myself and will message you when it works.")
+                       f"{why_unreachable()}\nThe session is closed, so the phone should go back to its real location by itself. "
+                       "I retry and will message you when it is confirmed.")
             time.sleep(RETRY)
         else:
             update(phase="failed_to_start" if why == "failed_to_start" else "off", needs_restore=False)
@@ -657,6 +842,184 @@ def worker(session_id):
         stop.unlink(missing_ok=True)
         if awake:
             awake.terminate()
+
+
+VERSION = "2026.12.18"
+RELEASES = [
+    ("2026.12.18", [
+        "Reconnects by itself: if the phone drops off (cellular, Tailscale off, locked), the server keeps trying and puts the pin back as soon as the phone answers, without moving the day's schedule.",
+        "Alerts now say why (phone on cellular vs Tailscale offline), repeat every 30 minutes while it is down, and say when it is back.",
+        "Every push alert is also kept in the alerts tool, so an assistant can read what the owner was told.",
+        "An update re-applies a running pin by itself and sends an alert saying so.",
+        "New tools: whats_new (this), troubleshoot (checks every part and says what to do), uptime (when the pin was up or down).",
+        "Status now says when the connection was last confirmed instead of always saying the phone accepted it.",
+        "The Life360 check ignores old readings and needs two bad readings before it raises an alarm; its verdict goes stale after 30 minutes.",
+        "helper.log is dated and kept between sessions, with the reason a connection ended."]),
+    ("2026.12.17", [
+        "Whole-day schedules (plan_day), realistic drive speeds (20/45/75 mph), history, Life360 verification, the ReLocate app page."]),
+]
+
+
+def log_event(kind, **details):
+    """One line per up/down change, for the uptime tool. Kept private to the server."""
+    try:
+        path = STATE_DIR / "uptime.jsonl"
+        if path.exists() and path.stat().st_size > 400_000:
+            path.write_text("".join(path.read_text().splitlines(True)[-1500:]))
+        with open(path, "a") as f:
+            f.write(json.dumps({"at": time.time(), "kind": kind, **details}) + "\n")
+    except OSError:
+        pass
+
+
+def read_events():
+    try:
+        lines = (STATE_DIR / "uptime.jsonl").read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def uptime(days=7):
+    """When the pin was held, and every outage, from the log the worker keeps."""
+    now = time.time()
+    since = now - days * 86400
+    every = read_events()
+    before = [e for e in every if e["at"] < since][-1:]  # what was true when the window began
+    events = before + [e for e in every if e["at"] >= since][-400:]
+    up_s = down_s = 0.0
+    outages, state, at, why = [], None, None, ""
+    for e in events:
+        if state in ("up", "down") and at is not None:
+            span = e["at"] - max(at, since)
+            if span > 0:
+                if state == "up":
+                    up_s += span
+                else:
+                    down_s += span
+        if e["kind"] == "down":
+            outages.append({"from": clock(e["at"]), "reason": e.get("reason", ""), "minutes": None, "_at": e["at"]})
+        elif e["kind"] == "up" and outages and outages[-1]["minutes"] is None:
+            outages[-1]["minutes"] = round((e["at"] - outages[-1]["_at"]) / 60, 1)
+        elif e["kind"] == "off" and outages and outages[-1]["minutes"] is None:
+            outages[-1]["minutes"] = round((e["at"] - outages[-1]["_at"]) / 60, 1)
+            outages[-1]["ended"] = "turned off while down"
+        state, at = e["kind"], e["at"]
+    if state in ("up", "down") and at is not None:
+        span = now - max(at, since)
+        if state == "up":
+            up_s += span
+        else:
+            down_s += span
+    for o in outages:
+        if o["minutes"] is None:
+            o["minutes"] = round((now - o["_at"]) / 60, 1)
+            o["ended"] = "still down"
+        del o["_at"]
+    total = up_s + down_s
+    return {"window_days": days, "now": {"up": "holding the pin", "down": "DOWN: not holding the pin", "off": "no fake location on"}.get(state, "no data yet"),
+            "held_for": how_long(up_s) if up_s else "none", "down_for": how_long(down_s) if down_s else "none",
+            "availability_percent": round(100 * up_s / total, 1) if total else None,
+            "outages": outages[-15:],
+            "note": "Counted from when the server started logging (2026-12-18). 'Down' means the server lost the phone while a fake location was meant to be on."}
+
+
+def whats_new(args):
+    seen = str(args.get("seen_version") or "")
+    newer = []
+    for version, lines in RELEASES:
+        if version == seen:
+            break
+        newer.append({"version": version, "changes": lines})
+    return {"version": VERSION, "you_have_seen": seen or None, "new_since_then": newer if seen else RELEASES[:1],
+            "tools": [t["name"] for t in TOOLS],
+            "about_updates": "The server updates itself whenever the owner redeploys it, so the tools always work as described here. "
+                             "ChatGPT keeps the tool list it saw when the connector was added. If a tool named above is missing from your own list, "
+                             "tell the owner to delete and re-add the connector, then start a new chat."}
+
+
+def redact(text):
+    text = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "<ip>", text)
+    text = re.sub(r"\b(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\b", "<ip>", text)
+    text = re.sub(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}\b|\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b", "<id>", text)
+    return re.sub(r"/(?:Users|home)/[^/\s]+", "/<home>", text)
+
+
+def troubleshoot():
+    """Check every part, say in plain words what is wrong and what to do. Changes nothing."""
+    now = time.time()
+    state = read_state()
+    plan = read_plan() if state.get("session_id") else {}
+    alive = worker_alive()
+    checks, todo = [], []
+
+    def add(name, ok, detail):
+        checks.append({"part": name, "ok": ok, "detail": detail})
+
+    add("Server", True, f"Running, version {VERSION}.")
+    add("Push alerts", bool(os.environ.get("LOCATION_BENCH_NTFY_FILE") and Path(os.environ["LOCATION_BENCH_NTFY_FILE"]).exists()),
+        "Set up." if os.environ.get("LOCATION_BENCH_NTFY_FILE") else "Not set up: the owner will not be told when something drops.")
+    peer = tailscale_peer()
+    if FIXED_ADDRESS:
+        add("Phone on Tailscale", None if peer is None else peer["online"],
+            "Can't ask Tailscale from here." if peer is None else ("Online." if peer["online"] else "Offline: Tailscale on the phone is off, the app was closed, or it has no signal."))
+    phase = state.get("phase", "off")
+    add("Fake location session", phase in ("on", "off"), f"State: {phase.replace('_', ' ')}" + (f", worker {'running' if alive else 'NOT running'}." if state.get("needs_restore") or alive else "."))
+    pid = state.get("helper_pid")
+    if phase == "on":
+        healthy = session_healthy(pid) if pid else False
+        confirmed = state.get("confirmed_at")
+        add("Connection to the phone", healthy if healthy is not None else None,
+            "The phone is acknowledging the connection." if healthy else
+            ("Can't check from this server." if healthy is None else "The phone has stopped acknowledging. It may have dropped."))
+        if confirmed:
+            add("Last confirmed", now - confirmed < 120, f"{how_long(now - confirmed)} ago.")
+    if VERIFY:
+        v = verification()
+        seen = v.get("last_reading")
+        add("Life360 check", v.get("verdict") in ("ok", "waiting"), f"{v.get('verdict')}. " + (f"Last reading {seen}." if seen else "No reading yet (it only writes when it gets a location update)."))
+    recent = [h for h in history(60)["recent"] if h.get("from") == "server" and re.search(r"DROPPED|WRONG|Couldn't|Still not|is back|Back on track|Can't verify", h.get("what", ""))][-6:]
+    log = []
+    try:
+        log = (STATE_DIR / "helper.log").read_text(errors="replace").splitlines()[-10:]
+    except OSError:
+        pass
+    if phase == "reconnecting" and not alive:
+        diagnosis = "The state says reconnecting, but nothing is running to reconnect. Call turn_off, then set the location again."
+    elif phase == "reconnecting":
+        diagnosis = f"The connection to the phone has been down since {clock(state.get('down_since') or now)}. The server is retrying by itself."
+        todo += [state.get("down_reason") or why_unreachable(), "Nothing else to do: it reconnects as soon as the phone answers."]
+    elif phase == "cannot_reach_phone_to_turn_off":
+        diagnosis = "A turn-off was sent but the phone can't be reached to confirm it."
+        todo += [why_unreachable(), "The server retries by itself."]
+    elif phase == "dropped":
+        diagnosis = "The session ended early (old version). Call turn_off, then set the location again."
+    elif phase == "on" and not alive:
+        diagnosis = "The state says on, but nothing is holding the pin. Call turn_off, then set it again."
+    elif phase == "on" and any(c["part"] == "Connection to the phone" and c["ok"] is False for c in checks):
+        diagnosis = "The pin is on, but the phone has stopped acknowledging the connection. It is probably about to be marked dropped."
+        todo += [why_unreachable()]
+    elif phase == "on" and any(c["part"] == "Connection to the phone" and c["ok"] is None for c in checks):
+        diagnosis = "The server is holding the pin. It can't check the phone's side of the connection from here."
+    elif phase == "on":
+        diagnosis = "Working: the server is holding the pin and the phone is acknowledging it."
+        if VERIFY and verification().get("verdict") == "off":
+            diagnosis += " But Life360 last reported a wrong spot; check Maps."
+    elif state.get("needs_restore"):
+        diagnosis = "No session is holding a pin, but one may still be set. Call turn_off."
+    else:
+        diagnosis = "Nothing is on. The real location is showing."
+    if FIXED_ADDRESS and peer is not None and not peer["online"] and phase == "off":
+        todo.append("The phone is offline on Tailscale, so a new location can't be started right now.")
+    return {"diagnosis": diagnosis, "what_to_do": todo, "checks": checks, "recent_trouble": recent,
+            "helper_log_tail": [redact(l) for l in log], "uptime": uptime(7)["availability_percent"],
+            "note": "The server can't see what Find My or Life360 show to other people."}
 
 
 def describe(state):
@@ -679,14 +1042,26 @@ def describe(state):
             out["schedule"] = describe_stops(plan)
         elif plan.get("arrive_at", 0) > now:
             out["driving"] = {"to": "the destination", "arrives_in_minutes": max(1, round((plan["arrive_at"] - now) / 60))}
-        out["note"] = ("The phone accepted the location. A dropped connection is not always detected; "
-                       "only Find My on another account shows what people see.")
+        confirmed = state.get("confirmed_at")
+        if confirmed and time.time() - confirmed < 120:
+            out["note"] = (f"The phone acknowledged the connection {how_long(time.time() - confirmed)} ago. "
+                           "Only Find My on another account shows what people see.")
+        else:
+            out["note"] = ("UNCONFIRMED: the server has not been able to confirm the connection recently"
+                           + (f" (last confirmed {how_long(time.time() - confirmed)} ago)." if confirmed else ".")
+                           + " Call troubleshoot.")
     if state.get("phase") == "cannot_reach_phone_to_turn_off":
         out["warning"] = ("The session is closed, so the phone should go back to its real location within about a minute, "
                           "but that isn't confirmed. " + ("A confirming turn-off is sent automatically once the phone is on Wi-Fi."
                           if alive else "Nothing is retrying: call turn_off again once the phone is on Wi-Fi."))
     if state.get("phase") == "dropped":
         out["warning"] = "The connection ended early. The phone may be showing its real location."
+    if state.get("phase") == "reconnecting" and not alive:
+        out["warning"] = "No session is holding this and nothing is retrying. A fake location may still be set: call turn_off, then set it again."
+    elif state.get("phase") == "reconnecting":
+        out["warning"] = (f"The connection to the phone is down since {clock(state.get('down_since') or time.time())}, so it may be showing its real location. "
+                          + (state.get("down_reason") or "") + " The server keeps retrying and puts the pin back by itself.")
+    out["server_version"] = VERSION
     return out
 
 
@@ -799,18 +1174,20 @@ def begin(points, plan, route, address, asked_at=None, from_session=None):
     with locked("control.lock"):
         state = read_state()
         if asked_at is not None and (off_since(asked_at) or (from_session and (
-                state.get("session_id") != from_session or state.get("phase") != "on" or not worker_alive()))):
+                state.get("session_id") != from_session or state.get("phase") not in ("on", "reconnecting") or not worker_alive()))):
             raise ValueError("the location was turned off while the route was loading, so the drive was not started.")
         if worker_alive():
             if state.get("v") != 2:
                 raise ValueError("this session was started by an older version; call turn_off first")
             with locked("plan.lock"):
                 state = read_state()
-                if state.get("phase") != "on":
+                if state.get("phase") not in ("on", "reconnecting"):
                     raise ValueError(f"a session exists but is {state.get('phase')}; call turn_off first")
                 write_plan(plan)
                 write_track(points)
                 wanted = track_version()
+                if state.get("phase") == "reconnecting":
+                    return {**describe(state), "warning": "The phone is not connected right now. This change is saved and starts by itself as soon as it reconnects."}
             if switch_confirmed(wanted):
                 announce(plan, changed=True)
                 return {**describe(state), "note": "Switched over the existing connection; no reconnect was needed."}
@@ -999,7 +1376,7 @@ def road_route(start, end):
 
 def current_pin():
     plan = read_plan()
-    if read_state().get("phase") != "on" or not worker_alive() or "latitude" not in plan:
+    if read_state().get("phase") not in ("on", "reconnecting") or not worker_alive() or "latitude" not in plan:
         raise ValueError("no location is on to start from: give a starting place or coordinates")
     now = time.time()
     if (not plan.get("stops") and plan.get("arrive_at", 0) > now) or \
@@ -1137,6 +1514,9 @@ def check_connection():
 INSTRUCTIONS = """This controls the simulated GPS location of the owner's own iPhone.
 
 How to help:
+- In a new conversation call whats_new once: it lists any tools or behaviour that changed. If a tool it names is missing from your list, tell the owner to delete and re-add the connector, then start a new chat.
+- "What happened", "any alerts", "did anything go wrong while I was away": call alerts. It lists every push alert the server sent, including drops, reconnects and updates.
+- Anything seems wrong, "did it drop", "what happened", "why": call troubleshoot (it changes nothing) and relay the diagnosis and what_to_do in plain words. "How reliable has it been" / "was I covered at <time>": call uptime.
 - FIRST, in every new conversation and before changing anything: call history. It says what is on now and what happened recently, including things the owner did from their app or that a schedule did by itself. Don't rely on what you remember from earlier chats. If something is already running and the request would replace it, say what it will replace.
 - "Can I connect?" or anything failing: call check_connection and relay how_to_fix.
 - "Put me in <place> for <time>": if it's a saved place (list_places), pass place. Otherwise look up the coordinates yourself and pass latitude/longitude. Ask how long only if they didn't say.
@@ -1158,7 +1538,7 @@ Options:
 Limits:
 - Starting from off needs the phone unlocked, on Wi-Fi, with Tailscale on. Changing location or starting a drive while already on uses the open connection.
 - Once on, it has been tested to survive Wi-Fi to cellular and switching Wi-Fi networks (about 15 minutes; multi-hour is unproven).
-- If the phone dies, restarts or Tailscale turns off, the real location shows. The owner gets a push alert when a drop is detected, but detection isn't guaranteed.
+- If the phone dies, restarts, goes onto cellular or Tailscale turns off, the real location shows. The server detects this, alerts the owner and keeps retrying; it puts the pin back by itself once the phone answers. Detection takes about a minute and isn't guaranteed.
 - The owner automatically gets a push notification on their iPhone when a fake location turns on (with how long), when it changes, when a drive starts, and when it switches back to the real location. You don't need to send these.
 - "Keep me at home": if a place called home is saved, call set_location with place home; if not, ask for the address and save it with save_place first. Ask how long if they didn't say.
 - Drive speeds are typical road speeds with random variation. There is no live traffic data.
@@ -1219,6 +1599,15 @@ TOOLS = [
          {"limit": {"type": "integer", "default": 30, "description": "How many recent entries"}}),
     tool("verify_location", "Check what location the iPhone itself last reported, compared with where it should be. Use for "
          "'is it working?' or 'am I still there?'. Only available if the owner set up verification; otherwise it says what the options are."),
+    tool("whats_new", "What this server can do now and what changed recently. Call once at the start of a chat. "
+         "Pass seen_version if you remember one.", {"seen_version": {"type": "string"}}),
+    tool("alerts", "The push alerts the server has sent the owner (dropped, back, wrong location, update installed, turned on or off), "
+         "newest last, with their full text. Use to know what happened while the owner was away.",
+         {"limit": {"type": "integer", "default": 20}, "since_hours": {"type": "number", "description": "Only alerts from the last N hours"}}),
+    tool("troubleshoot", "Check every part (server, phone on Tailscale, connection, Life360 check, alerts) and say in plain words what is wrong "
+         "and what the owner should do. Use whenever something seems wrong, the pin may have dropped, or the owner asks what happened. Changes nothing."),
+    tool("uptime", "When the fake location was held and when it was down, with every outage, its length and its cause. "
+         "Use for 'how reliable has it been' or 'was I covered at 3 pm'.", {"days": {"type": "integer", "default": 7}}),
     tool("check_connection", "Check, without changing anything, whether a location can be started on the iPhone right now. "
          "If not, returns the steps the owner should take to connect."),
     tool("save_place", "Save a named location such as home, school or gym for later use. Overwrites a place with the same name.",
@@ -1244,6 +1633,14 @@ def call(name, args):
         return history(max(1, min(int(args.get("limit") or 30), 200)))
     if name == "verify_location":
         return verification()
+    if name == "whats_new":
+        return whats_new(args)
+    if name == "alerts":
+        return alerts(args)
+    if name == "troubleshoot":
+        return troubleshoot()
+    if name == "uptime":
+        return uptime(max(1, min(int(args.get("days") or 7), 90)))
     if name == "check_connection":
         return check_connection()
     if name == "save_place":
@@ -1266,7 +1663,7 @@ def handle(msg, remote_client=False, source="claude code"):
         if method == "initialize":
             reply["result"] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                                "capabilities": {"tools": {}}, "instructions": INSTRUCTIONS,
-                               "serverInfo": {"name": "location-bench", "version": "1.0.0"}}
+                               "serverInfo": {"name": "location-bench", "version": VERSION}}
         elif method == "ping":
             reply["result"] = {}
         elif method == "tools/list":
@@ -1288,6 +1685,59 @@ def handle(msg, remote_client=False, source="claude code"):
         else:
             reply["error"] = {"code": -32601, "message": "method not found"}
         return reply
+
+
+def adopt_running_session():
+    """After an update: if an older version's worker is holding the pin, replace it. The new worker reconnects at once
+    and picks the plan up where it is now. Returns True if it did."""
+    with locked("control.lock"):
+        state = read_state()
+        sid = state.get("session_id")
+        if (not sid or state.get("v") != 2 or state.get("phase") not in ("on", "reconnecting", "dropped")
+                or state.get("worker_version") == VERSION or not worker_alive()):
+            return False
+        # The worker first: if the helper died first, the old worker would report a drop.
+        found = subprocess.run(["pgrep", "-f", f"location_mcp.py --worker {sid}"], capture_output=True, text=True).stdout.split()
+        for pid in found:
+            if int(pid) != os.getpid():
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except OSError:
+                    pass
+        for _ in range(50):
+            if not worker_alive():
+                break
+            time.sleep(0.2)
+        if worker_alive():
+            trace("update: could not stop the old worker; leaving the session as it is")
+            return False
+        kill_orphan(state)
+        state.update(phase="reconnecting", helper_pid=None, down_since=time.time())
+        write_state(state)
+        trace(f"update to {VERSION}: replacing the old worker; it reconnects and resumes the plan")
+        subprocess.Popen([sys.executable, __file__, "--worker", sid, "--adopt"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(STATE_DIR / "worker.log", "a"))
+        return True
+
+
+def announce_update():
+    """Once per new version: tell the owner, and put a running pin back under the new code."""
+    path = STATE_DIR / "version"
+    try:
+        previous = path.read_text().strip()
+    except OSError:
+        previous = ""
+    if previous == VERSION:
+        return
+    state = read_state()
+    holding = state.get("phase") in ("on", "reconnecting", "dropped") and worker_alive()
+    news = RELEASES[0][1][0] if RELEASES and RELEASES[0][0] == VERSION else ""
+    notify(f"ReLocate updated to {VERSION}", (f"{news}\n" if news else "")
+           + ("Your fake location will be re-applied now. Expect a gap of a few seconds."
+              if holding else "No fake location was on, so nothing to re-apply."))
+    path.write_text(VERSION)
+    if holding and os.environ.get("LOCATION_BENCH_AUTO_ADOPT", "1") != "0":
+        adopt_running_session()
 
 
 def serve():
@@ -1362,6 +1812,7 @@ def serve_http(port, token_file):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=watch_events, daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(2), announce_update()), daemon=True).start()
     if VERIFY:
         threading.Thread(target=watch_location, daemon=True).start()
     server.serve_forever()
@@ -1371,7 +1822,9 @@ if __name__ == "__main__":
     os.umask(0o077)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:2] == ["--worker"]:
-        worker(sys.argv[2])
+        worker(sys.argv[2], adopt="--adopt" in sys.argv[3:])
+    elif sys.argv[1:2] == ["--adopt-now"]:
+        print(adopt_running_session())
     elif sys.argv[1:2] == ["--http"]:
         serve_http(int(sys.argv[2]), sys.argv[3])
     else:

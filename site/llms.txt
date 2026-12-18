@@ -1,0 +1,19 @@
+# ReLocate
+
+> ReLocate is free, open source software (MIT) that changes the GPS location of your own iPhone. You run it on a Mac or Linux server. You can ask ChatGPT or Claude (through MCP), or use a private web page, to set a place for a set time, drive between two places along real roads at realistic speeds, schedule a whole day of stops, and turn it off. It sends push alerts, keeps a history, reconnects by itself after a dropped connection, and can check that the phone reports the fake location (optional, using Life360).
+
+Category: iPhone location simulator, MCP server, self-hosted utility. Price: free. Platform: controls iOS 17 and later; runs on macOS or Linux. Not for Android.
+
+## Pages
+- [Home](https://relocate.endyland.com/): what it does, why it is free, limits, questions
+- [Setup](https://relocate.endyland.com/setup/): install steps
+- [Source code](https://github.com/abasheer-rion/ReLocate): code, README and docs
+- [Security notes](https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md)
+- [Testing checklist](https://github.com/abasheer-rion/ReLocate/blob/main/docs/TESTING.md)
+
+## Facts
+- Cost: free. The only cost is the computer or server you run it on.
+- It uses the developer service Xcode uses to simulate location (pymobiledevice3). No jailbreak.
+- It is not on the App Store because Apple does not allow apps to set the phone's location.
+- Starting needs the phone on Wi-Fi. A running session usually survives cellular but not always.
+- If the phone restarts or dies, the real location shows.
