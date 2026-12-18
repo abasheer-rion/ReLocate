@@ -4,81 +4,230 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ReLocate: free, open source iPhone location changer for ChatGPT and Claude</title>
-<meta name="description" content="Free, open source software that changes your own iPhone's GPS location. Ask ChatGPT or Claude to set a place, drive between two places or schedule a day. You run it yourself.">
+<meta name="description" content="Free, open source software that changes your own iPhone&#x27;s GPS location. Ask ChatGPT or Claude to set a place, drive along real roads or run a whole day. Self-hosted, no account.">
 <link rel="canonical" href="https://relocate.endyland.com/">
 <meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0a0d10">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ReLocate">
 <meta property="og:title" content="ReLocate: free, open source iPhone location changer for ChatGPT and Claude">
-<meta property="og:description" content="Free, open source software that changes your own iPhone's GPS location. Ask ChatGPT or Claude to set a place, drive between two places or schedule a day. You run it yourself.">
+<meta property="og:description" content="Free, open source software that changes your own iPhone&#x27;s GPS location. Ask ChatGPT or Claude to set a place, drive along real roads or run a whole day. Self-hosted, no account.">
 <meta property="og:url" content="https://relocate.endyland.com/">
 <meta property="og:image" content="https://relocate.endyland.com/img/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="ReLocate: change your iPhone's location by asking ChatGPT or Claude. Free and open source.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/main.js"></script>
 <link rel="stylesheet" href="/style.css">
-<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "ReLocate", "description": "Free, open source software that changes the GPS location of your own iPhone. Ask ChatGPT or Claude to set a place, drive along real roads or turn it off. You run it yourself on a Mac or Linux server.", "applicationCategory": "UtilitiesApplication", "applicationSubCategory": "iPhone location simulator", "operatingSystem": "Runs on macOS or Linux, controls iOS 17 and later", "url": "https://relocate.endyland.com/", "downloadUrl": "https://github.com/abasheer-rion/ReLocate", "codeRepository": "https://github.com/abasheer-rion/ReLocate", "installUrl": "https://github.com/abasheer-rion/ReLocate", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Set your iPhone to any place for a set time", "Drive between two places along real roads at realistic speeds", "Schedule a whole day of stops", "Works from ChatGPT and Claude through MCP", "Push alerts and a history of changes", "Checks that the phone really reports the fake location (optional, with Life360)"]}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. There is no price, no trial and no account. The code is open source, so you run your own copy. The only cost is the computer it runs on, which can be one you already own."}}, {"@type": "Question", "name": "What do I need to run it?", "acceptedAnswer": {"@type": "Answer", "text": "An iPhone on iOS 17 or later, and a computer that stays on while you use it. A small Linux server is best because it keeps working when your laptop is closed. A Mac also works. Setup takes about 10 minutes on a Mac and about 30 with a server."}}, {"@type": "Question", "name": "Does it work on Android?", "acceptedAnswer": {"@type": "Answer", "text": "No. It only works with iPhone."}}, {"@type": "Question", "name": "Do I need to jailbreak my iPhone?", "acceptedAnswer": {"@type": "Answer", "text": "No. You turn on Developer Mode in Settings, plug the phone in once to pair it, and that is all."}}, {"@type": "Question", "name": "Why isn't it on the App Store?", "acceptedAnswer": {"@type": "Answer", "text": "Apple does not let any app set the phone's location. ReLocate runs on your own computer and talks to the phone through the same developer tools Xcode uses. You use it through a web page you add to your home screen."}}, {"@type": "Question", "name": "Can I use it from ChatGPT or Claude?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. ReLocate works as an MCP connector, so ChatGPT or Claude can set a place, start a drive or turn it off when you ask. You can also use the web page without an assistant."}}, {"@type": "Question", "name": "Does it keep working when I leave Wi-Fi?", "acceptedAnswer": {"@type": "Answer", "text": "A session that is already running usually survives a switch to cellular, but not always. Starting a session needs the phone on Wi-Fi. If the connection drops, ReLocate sends you an alert and reconnects by itself when the phone is reachable again."}}, {"@type": "Question", "name": "Which apps see the fake location?", "acceptedAnswer": {"@type": "Answer", "text": "Apps read the location the phone reports, so they see the fake one. I have checked it in Apple Maps. I have not fully tested what Life360 or Find My show on another person's account, so check that yourself before relying on it."}}, {"@type": "Question", "name": "What can go wrong?", "acceptedAnswer": {"@type": "Answer", "text": "If the phone restarts or dies, or Tailscale turns off, your real location shows. ReLocate tells you when it notices. Emergency calls also use the phone's location, so tell the operator your address out loud if you need help."}}, {"@type": "Question", "name": "Is my location sent to anyone?", "acceptedAnswer": {"@type": "Answer", "text": "No. The server is yours and the phone connects to it over your own Tailscale network. The only outside service is optional push alerts, which carry place names you choose and no coordinates."}}, {"@type": "Question", "name": "Is it legal?", "acceptedAnswer": {"@type": "Answer", "text": "It is meant for your own phone. Follow the laws where you live and the rules of any app you use it with."}}]}]</script>
+<script type="application/ld+json">[{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "ReLocate", "description": "Free, open source software that changes the GPS location of your own iPhone. Ask ChatGPT or Claude to set a place, drive along real roads, or run a whole day. You run it yourself on a Mac or Linux server.", "applicationCategory": "UtilitiesApplication", "applicationSubCategory": "iPhone location simulator and MCP server", "operatingSystem": "Runs on macOS or Linux, controls iOS 17 and later", "url": "https://relocate.endyland.com/", "downloadUrl": "https://github.com/abasheer-rion/ReLocate", "codeRepository": "https://github.com/abasheer-rion/ReLocate", "installUrl": "https://github.com/abasheer-rion/ReLocate", "license": "https://opensource.org/license/mit", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "featureList": ["Set your iPhone to any place for a set time", "Drive between two places along real roads at realistic speeds", "Schedule a whole day of stops", "Works from ChatGPT and Claude through MCP", "Push alerts that say why a connection dropped", "Reconnects by itself and sends the location again", "History, uptime and troubleshooting tools", "Optional check that the phone reports the fake location"]}, {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. There is no price, no trial, no account and no paid tier. The code is open source under the MIT license, so you run your own copy. The only cost is the computer it runs on, which can be one you already own."}}, {"@type": "Question", "name": "Why is it free when similar apps charge?", "acceptedAnswer": {"@type": "Answer", "text": "Those apps run a service for you and charge for it. ReLocate has no service. You install it on your own machine, so there is nothing for anyone to bill. Setup takes more effort than a paid app, and that is the trade."}}, {"@type": "Question", "name": "What do I need to run it?", "acceptedAnswer": {"@type": "Answer", "text": "An iPhone on iOS 17 or later, and a computer that stays on while you use it. A small Linux server is best because it keeps working when your laptop is closed. A Mac also works. You also need a free Tailscale account and a USB cable for the one-time pairing."}}, {"@type": "Question", "name": "How long does setup take?", "acceptedAnswer": {"@type": "Answer", "text": "About 10 minutes on a Mac and about 30 with a Linux server and Tailscale. Three steps on the phone (Developer Mode, Trust, pairing) must be done by hand because Apple requires it. Everything else is a script."}}, {"@type": "Question", "name": "Does it work on Android?", "acceptedAnswer": {"@type": "Answer", "text": "No. It uses an iPhone developer service, so it is iPhone only."}}, {"@type": "Question", "name": "Do I need to jailbreak the phone?", "acceptedAnswer": {"@type": "Answer", "text": "No. You turn on Developer Mode in Settings and pair the phone once with a cable."}}, {"@type": "Question", "name": "Why isn't it on the App Store?", "acceptedAnswer": {"@type": "Answer", "text": "Apple does not let any app set the phone's location. ReLocate runs on your own computer and talks to the phone through the developer tools Xcode uses. You use it through a web page you add to your home screen, or through ChatGPT or Claude."}}, {"@type": "Question", "name": "Can I use it from ChatGPT or Claude?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. ReLocate is an MCP server with 15 tools. ChatGPT needs a public link to reach it, so you put a Cloudflare Tunnel in front. Claude Code can use it locally. You can also skip assistants and use the web page."}}, {"@type": "Question", "name": "Does it keep working when I leave Wi-Fi?", "acceptedAnswer": {"@type": "Answer", "text": "A session that is already running often survives a switch to cellular, but not always. Starting a session needs Wi-Fi, because iPhones refuse new developer connections on cellular. If the connection drops, ReLocate alerts you with the reason, keeps retrying, and sends your location again when the phone answers."}}, {"@type": "Question", "name": "Which apps see the fake location?", "acceptedAnswer": {"@type": "Answer", "text": "Apps read the location the phone reports, so they see the simulated one. I have checked it in Apple Maps. I have not fully tested what Life360 or Find My show on another person's account. Check that yourself before relying on it."}}, {"@type": "Question", "name": "Can it hide my location completely or show 'last seen 30 minutes ago'?", "acceptedAnswer": {"@type": "Answer", "text": "No. The phone accepts two commands from the server: set a spot, and stop faking. It has no 'no location' state and no way to set a last-seen time. Both would need manual steps on the phone, such as Airplane Mode or pausing sharing in an app."}}, {"@type": "Question", "name": "What happens if the phone dies or restarts?", "acceptedAnswer": {"@type": "Answer", "text": "Your real location shows. ReLocate notices when the connection ends and tells you. After a restart you need to unlock the phone and start again, because iOS asks for the passcode before it will accept developer connections."}}, {"@type": "Question", "name": "Is my location sent to anyone?", "acceptedAnswer": {"@type": "Answer", "text": "Not by ReLocate. The server is yours and the phone connects to it over your own Tailscale network. Optional push alerts go through ntfy and carry place names and times, never coordinates. If you ask ChatGPT or Claude to use it, that assistant sees what you ask. Driving uses the public OSRM and Overpass servers for roads unless you host your own."}}, {"@type": "Question", "name": "Is it legal?", "acceptedAnswer": {"@type": "Answer", "text": "It is built for your own phone. Follow the laws where you live and the rules of any app or service you use it with. Emergency calls use the phone's location, so tell the operator your address out loud if you need help."}}, {"@type": "Question", "name": "How do I update it?", "acceptedAnswer": {"@type": "Answer", "text": "Pull the new code and restart the service. A running location is handed to the new version and sent to the phone again, and you get an alert saying so."}}]}]</script>
 </head>
 <body>
-<header><div class="wrap"><a class="brand" href="/">ReLocate</a>
-<nav aria-label="Main"><a href="/setup/">Setup</a><a href="/#faq">Questions</a><a href="https://github.com/abasheer-rion/ReLocate">GitHub</a></nav></div></header>
-<main class="wrap">
-<h1>Change your iPhone's location by asking ChatGPT or Claude</h1>
-<p class="lead">ReLocate is free, open source software. You run it on your own computer or server, and it sets the GPS location on your own iPhone. You can ask for a place, a drive between two places, or a whole day of stops.</p>
-<p><a class="btn" href="/setup/">Set it up</a><a class="btn alt" href="https://github.com/abasheer-rion/ReLocate">View the code on GitHub</a></p>
-<div class="facts">
-<p><strong>Price:</strong> free. No account, no trial, no subscription.</p>
-<p><strong>Works with:</strong> iPhone on iOS 17 or later. Runs on a Mac or a Linux server.</p>
-<p><strong>License:</strong> open source (MIT).</p>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#12171c" stroke="#2f3a44"/><path d="M16 5.5a7.5 7.5 0 0 0-7.5 7.5c0 5.6 7.5 13.5 7.5 13.5s7.5-7.9 7.5-13.5A7.5 7.5 0 0 0 16 5.5z" fill="#3ddc97"/><circle cx="16" cy="13" r="2.8" fill="#0a0d10"/></svg>ReLocate</a>
+<nav class="main" aria-label="Main"><a href="/how-it-works/">How it works</a><a href="/setup/">Setup</a><a href="/troubleshooting/">Troubleshooting</a><a href="/#faq">FAQ</a></nav>
+<span class="spacer"></span>
+<a class="btn sm" href="https://github.com/abasheer-rion/ReLocate"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.7 5.4-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>GitHub</a>
+<a class="btn sm primary" href="/setup/">Get started</a>
+<button class="btn sm menu" type="button" aria-label="Menu" aria-expanded="false">Menu</button>
+</div></header>
+<main id="main">
+<section class="hero"><div class="wrap">
+<span class="eyebrow"><i></i>Free and open source · MIT license</span>
+<h1>Change your iPhone's location<br>by <em>asking ChatGPT or Claude</em></h1>
+<p class="lead">ReLocate runs on your own computer or server and sets the GPS location on your own iPhone. Ask for a place, a drive along real roads, or a whole day of stops. It alerts you if the connection drops and puts the location back by itself.</p>
+<div class="cta"><a class="btn primary" href="/setup/">Set it up</a><a class="btn" href="https://github.com/abasheer-rion/ReLocate"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.7 5.4-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>View on GitHub</a></div>
+<div class="badges"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>No account or subscription</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Runs on your Mac or Linux server</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>iPhone, iOS 17 and later</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>No jailbreak</span></div>
+<div class="frame reveal" aria-label="Demonstration">
+<div class="bar"><i></i><i></i><i></i><b>relocate · drive demo</b></div>
+<div class="body">
+<div class="chat">
+<div class="bubble me"><span class="typing">Drive me from home to school</span></div>
+<div class="bubble ai"><span class="toolcall">drive(to_label: "School")</span>On it. 7.4 miles, about 14 minutes, arriving at 8:21 AM.</div>
+<div class="bubble ai b2">Notification sent: <b>Fake drive started to School.</b></div>
 </div>
-<h2>Why it is free</h2>
-<p>ReLocate has no company behind it and no servers of ours that you connect to. You install it on a machine you control, so the only cost is the machine. If you already have a Mac or an old laptop, that is nothing. A small cloud server costs a few dollars a month. Similar apps charge by the week or a one-time fee for what is the same set of Apple developer tools. Because you run it yourself, there is nothing for us to charge for.</p>
-<h2>What you can ask for</h2>
-<table>
-<tr><th>You say</th><th>What happens</th></tr>
-<tr><td>Put me in Chicago for 3 hours</td><td>Your iPhone reports Chicago, then goes back to your real location.</td></tr>
-<tr><td>Drive me from home to school</td><td>The location moves along real roads. About 20 mph on neighborhood streets, 45 on main roads and 75 on highways, with stops at some red lights.</td></tr>
-<tr><td>Stay here tonight, drive to the convention center in the morning, then drive home</td><td>One schedule that your server runs by itself.</td></tr>
-<tr><td>Stay here until I say so</td><td>No timer. It stays until you turn it off.</td></tr>
-<tr><td>Is it working?</td><td>Says what is on and whether the phone agrees.</td></tr>
-<tr><td>Turn it off</td><td>Your real location comes back.</td></tr>
-</table>
-<p>You get a push notification when it turns on, changes, arrives, turns off or loses the connection.</p>
-<h2>How it works</h2>
-<ol>
-<li>You install ReLocate on a computer that stays on, and pair your iPhone with it once.</li>
-<li>The computer connects to the phone over Tailscale, a free private network. It uses the same developer service that Xcode uses to test location.</li>
-<li>You ask ChatGPT or Claude, or use the web page, and the computer tells the phone where it is.</li>
-</ol>
-<p>Because the computer holds the connection, your laptop can be closed and the location stays set. If the connection drops, ReLocate alerts you and reconnects when the phone is reachable.</p>
-<p><img src="/img/app.webp" width="820" height="520" alt="The ReLocate web page with a switch for the fake location and a form to choose a place, how long to stay, and how much to move around" loading="lazy"></p>
-<h2>What it does not do</h2>
-<ul>
-<li>It does not work on Android.</li>
-<li>Starting a session needs the phone on Wi-Fi.</li>
-<li>If the phone dies, restarts or loses Tailscale, your real location shows.</li>
-<li>It cannot hide that the location is simulated from someone who checks carefully, and it cannot change what a person sees on another account that you have not tested yourself.</li>
-<li>It is early software built and tested on one phone. Very long sessions are not proven.</li>
-</ul>
-<h2 id="faq">Questions</h2>
-<details><summary>Is it really free?</summary><p>Yes. There is no price, no trial and no account. The code is open source, so you run your own copy. The only cost is the computer it runs on, which can be one you already own.</p></details>
-<details><summary>What do I need to run it?</summary><p>An iPhone on iOS 17 or later, and a computer that stays on while you use it. A small Linux server is best because it keeps working when your laptop is closed. A Mac also works. Setup takes about 10 minutes on a Mac and about 30 with a server.</p></details>
-<details><summary>Does it work on Android?</summary><p>No. It only works with iPhone.</p></details>
-<details><summary>Do I need to jailbreak my iPhone?</summary><p>No. You turn on Developer Mode in Settings, plug the phone in once to pair it, and that is all.</p></details>
-<details><summary>Why isn't it on the App Store?</summary><p>Apple does not let any app set the phone's location. ReLocate runs on your own computer and talks to the phone through the same developer tools Xcode uses. You use it through a web page you add to your home screen.</p></details>
-<details><summary>Can I use it from ChatGPT or Claude?</summary><p>Yes. ReLocate works as an MCP connector, so ChatGPT or Claude can set a place, start a drive or turn it off when you ask. You can also use the web page without an assistant.</p></details>
-<details><summary>Does it keep working when I leave Wi-Fi?</summary><p>A session that is already running usually survives a switch to cellular, but not always. Starting a session needs the phone on Wi-Fi. If the connection drops, ReLocate sends you an alert and reconnects by itself when the phone is reachable again.</p></details>
-<details><summary>Which apps see the fake location?</summary><p>Apps read the location the phone reports, so they see the fake one. I have checked it in Apple Maps. I have not fully tested what Life360 or Find My show on another person's account, so check that yourself before relying on it.</p></details>
-<details><summary>What can go wrong?</summary><p>If the phone restarts or dies, or Tailscale turns off, your real location shows. ReLocate tells you when it notices. Emergency calls also use the phone's location, so tell the operator your address out loud if you need help.</p></details>
-<details><summary>Is my location sent to anyone?</summary><p>No. The server is yours and the phone connects to it over your own Tailscale network. The only outside service is optional push alerts, which carry place names you choose and no coordinates.</p></details>
-<details><summary>Is it legal?</summary><p>It is meant for your own phone. Follow the laws where you live and the rules of any app you use it with.</p></details>
-<h2>Get it</h2>
-<p><a class="btn" href="/setup/">Setup steps</a><a class="btn alt" href="https://github.com/abasheer-rion/ReLocate">Source code</a></p>
+<div class="map"><svg viewBox="0 0 700 440" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A map where a dot drives along a highlighted route, slowing for a red light and speeding up on the highway">
+<defs><radialGradient id="glow"><stop offset="0" stop-color="#ff5d4d" stop-opacity=".5"/><stop offset="1" stop-color="#ff5d4d" stop-opacity="0"/></radialGradient></defs>
+<g opacity=".9">
+<path class="road minor" d="M0 80H700M0 190H700M0 300H700M0 400H700M90 0V440M230 0V440M380 0V440M520 0V440M640 0V440"/>
+<path class="road" d="M-10 330C120 330 160 250 260 250S420 140 500 140 640 70 720 70"/>
+<path class="road" d="M120 -10C120 90 200 120 250 190S330 330 330 450"/>
+<path class="road" d="M-10 130C90 150 150 120 240 130S420 200 470 300 560 440 600 450"/>
+</g>
+<path id="rt" class="route" d="M60 330C120 330 160 250 260 250S420 140 500 140 600 90 660 70"/>
+<circle class="light" cx="145" cy="290" r="5"/><text x="156" y="286" fill="#ff8f84" font-size="11" font-family="ui-monospace,monospace">light</text>
+<g><circle cx="60" cy="330" r="9" fill="#12171c" stroke="#8d99a6" stroke-width="2"/><text x="76" y="352" fill="#8d99a6" font-size="12" font-family="ui-monospace,monospace">Home</text></g>
+<g><rect x="640" y="52" width="18" height="18" rx="5" fill="#3ddc97"/><text x="560" y="45" fill="#cfd6dd" font-size="12" font-family="ui-monospace,monospace">School</text></g>
+<g>
+<circle r="22" fill="url(#glow)"/><circle class="pinring" r="10"/>
+<circle r="8" fill="#ff5d4d" stroke="#fff" stroke-width="2.5"/>
+<animateMotion dur="14s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0.18;0.18;0.58;1" keyTimes="0;0.25;0.33;0.6;1"><mpath href="#rt"/></animateMotion>
+</g>
+</svg>
+<div class="hud">
+<div class="chip">Speed<b class="speed"><span class="s1">20 mph</span><span class="s2">0 mph</span><span class="s3">45 mph</span><span class="s4">75 mph</span></b></div>
+<div class="chip">Road<b class="speed"><span class="s1">Neighborhood</span><span class="s2">Red light</span><span class="s3">Main road</span><span class="s4">Highway</span></b></div>
+<div class="chip">Connection<b>Confirmed</b></div>
+</div>
+</div>
+</div>
+</div>
+</div></section>
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">What it does</div><h2>Ask for a place, a trip or a whole day</h2><p>Say what you want in plain words. The assistant turns it into a tool call, and your server does the rest. The phone reports the new location, and you get a notification for every change.</p></div>
+<div class="reveal"><div class="tabs" data-tabs><div class="tablist" role="tablist" aria-label="Examples"><button role="tab" id="tab0" aria-controls="pan0" aria-selected="false">Place<small>Set a spot</small></button><button role="tab" id="tab1" aria-controls="pan1" aria-selected="false">Drive<small>A trip on real roads</small></button><button role="tab" id="tab2" aria-controls="pan2" aria-selected="false">A whole day<small>A schedule</small></button><button role="tab" id="tab3" aria-controls="pan3" aria-selected="false">Turn off<small>Back to real</small></button></div><div><div class="panel" role="tabpanel" id="pan0" aria-labelledby="tab0">
+<div class="say"><div class="bubble me">Put me in Chicago for 3 hours</div></div>
+<div class="say"><div class="bubble ai"><span class="toolcall">The assistant calls</span><code>set_location</code> with the coordinates for Chicago and 3 hours.</div></div>
+<div class="result"><ul><li>Your iPhone reports Chicago. It switches back by itself after 3 hours.</li><li>Add "make it move a little" for small, slow movement inside a radius you choose, up to 2,000 m.</li><li>Add "not exactly on the icon" to shift the point by a random amount, up to 5,000 m.</li><li>A precise address or Maps pin gets coordinates to 5 decimal places.</li></ul></div></div><div class="panel" role="tabpanel" id="pan1" aria-labelledby="tab1">
+<div class="say"><div class="bubble me">Drive me from home to school</div></div>
+<div class="say"><div class="bubble ai"><span class="toolcall">The assistant calls</span><code>drive</code> with the saved places <em>home</em> and <em>school</em>.</div></div>
+<div class="result"><ul><li>The route comes from OpenStreetMap roads (OSRM).</li><li>Speeds follow the road type: about 20 mph in neighborhoods, 45 on main roads, 75 on highways. Speed changes gradually, with braking for turns.</li><li>It stops at some red lights, and stays at school for as long as you say.</li><li>You get a notification when it leaves and when it arrives.</li></ul></div></div><div class="panel" role="tabpanel" id="pan2" aria-labelledby="tab2">
+<div class="say"><div class="bubble me">Keep me here until 6, drive me to the convention center, then drive home and stay until I say so</div></div>
+<div class="say"><div class="bubble ai"><span class="toolcall">The assistant calls</span><code>plan_day</code> with three stops, called once.</div></div>
+<div class="result"><ul><li>Up to 12 stops in one request. The server runs the schedule by itself, so nobody needs to keep a chat open.</li><li>Every stop has a label that shows in your notifications.</li><li>Only the last stop can be open-ended.</li><li>If the connection drops during the day, the schedule keeps its clock and resumes where it should be.</li></ul></div></div><div class="panel" role="tabpanel" id="pan3" aria-labelledby="tab3">
+<div class="say"><div class="bubble me">Turn it off</div></div>
+<div class="say"><div class="bubble ai"><span class="toolcall">The assistant calls</span><code>turn_off</code></div></div>
+<div class="result"><ul><li>Your real location comes back within about a minute.</li><li>If you are on cellular, the server sends the stop over the open connection and keeps retrying a confirmation until the phone is reachable.</li><li>Moving to another place never needs a turn-off first. It switches over the open connection, so your real location never shows in between.</li></ul></div></div></div></div></div>
+</div></section>
 
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">How it works</div><h2>Your server holds the connection to your phone</h2><p>ReLocate uses the same developer service Xcode uses to test location in apps. Your server keeps that connection open over Tailscale, so your laptop can be closed and the phone can be on any network.</p></div>
+<div class="flow reveal"><svg viewBox="0 0 1000 250" role="img" aria-label="ChatGPT, Claude or the app connect to ReLocate on your server, which connects over Tailscale to your iPhone">
+<path class="wire" d="M215 110H300M500 110H585M785 110H850"/>
+<path class="flowline" d="M215 110H300M500 110H585M785 110H850"/>
+<circle class="pkt" r="4"><animateMotion dur="3s" repeatCount="indefinite" path="M215 110H850"/></circle>
+<g><rect class="node" x="30" y="58" width="185" height="104" rx="16"/><text class="lbl" x="122" y="100" text-anchor="middle">ChatGPT · Claude</text><text class="sub" x="122" y="124" text-anchor="middle">or the web app</text><text class="tiny" x="122" y="146" text-anchor="middle">MCP over HTTPS</text></g>
+<g><rect class="node live" x="300" y="48" width="200" height="124" rx="16"/><text class="lbl" x="400" y="92" text-anchor="middle">ReLocate</text><text class="sub" x="400" y="116" text-anchor="middle">your Mac or Linux server</text><text class="tiny" x="400" y="140" text-anchor="middle">plan · history · alerts</text></g>
+<g><rect class="node" x="585" y="58" width="200" height="104" rx="16"/><text class="lbl" x="685" y="100" text-anchor="middle">Tailscale</text><text class="sub" x="685" y="124" text-anchor="middle">private encrypted network</text><text class="tiny" x="685" y="146" text-anchor="middle">WireGuard</text></g>
+<g><rect class="node" x="850" y="46" width="120" height="128" rx="22"/><text class="lbl" x="910" y="100" text-anchor="middle">iPhone</text><text class="sub" x="910" y="124" text-anchor="middle">iOS 17+</text><text class="tiny" x="910" y="146" text-anchor="middle">developer service</text></g>
+<text class="sub" x="122" y="215" text-anchor="middle">You ask</text><text class="sub" x="400" y="215" text-anchor="middle">Holds the connection</text><text class="sub" x="685" y="215" text-anchor="middle">Reaches the phone anywhere</text><text class="sub" x="910" y="215" text-anchor="middle">Reports the spot</text>
+</svg></div>
+<div class="grid g3 mt">
+<div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.500 3 8 7 10 4-2 7-5.500 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div><h3>Nothing goes through our servers</h3><p>There are none. There is no account, no analytics and no company in the middle. The software and your data stay on your machines.</p></div>
+<div class="card reveal d1"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg></div><h3>No jailbreak</h3><p>You turn on Developer Mode, pair the phone once with a cable, and trust the computer. That is the same thing developers do for Xcode.</p></div>
+<div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.500 7.200L4 20l1-4.500A8 8 0 1 1 21 12z"/></svg></div><h3>Assistants know what is happening</h3><p>History, alerts and troubleshoot are tools. If you changed something in the app, or a schedule moved the pin, the assistant reads it before acting.</p></div>
+</div>
+<p class="reveal mt2"><a href="/how-it-works/">Read the full technical explanation →</a></p>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">Driving</div><h2>Trips that look like trips</h2><p>The route follows real roads from OpenStreetMap. Speed follows the road type, slows for turns, and stops at some red lights. There is no live traffic data, so it uses typical speeds with random variation.</p></div>
+<div class="chartbox"><svg viewBox="0 0 900 300" role="img" aria-label="Speed over a trip: neighborhood streets at about 20 miles per hour, a stop at a red light, a main road at 45, a highway at 75, then slowing to arrive">
+<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ddc97" stop-opacity=".35"/><stop offset="1" stop-color="#3ddc97" stop-opacity="0"/></linearGradient></defs>
+<rect class="band" x="40" y="20" width="170" height="230"/><rect class="band" x="380" y="20" width="150" height="230"/><rect class="band" x="690" y="20" width="170" height="230"/>
+<g class="axis"><path d="M40 250H870M40 190H870M40 130H870M40 70H870"/></g>
+<g class="axislbl"><text x="6" y="254">0</text><text x="6" y="194">25</text><text x="6" y="134">50</text><text x="6" y="74">75</text><text x="46" y="276">Neighborhood</text><text x="270" y="276">Red light</text><text x="410" y="276">Main road</text><text x="590" y="276">Highway</text><text x="790" y="276">Arrive</text></g>
+<path class="speedfill" d="M40 250C60 205 90 195 120 196S170 200 205 196 250 250 275 250 300 250 320 200 360 140 410 140 520 140 560 140 600 72 660 72 740 72 770 72 820 200 850 250V250Z"/>
+<path class="speedline" d="M40 250C60 205 90 195 120 196S170 200 205 196 250 250 275 250 300 250 320 200 360 140 410 140 520 140 560 140 600 72 660 72 740 72 770 72 820 200 850 250"/>
+</svg><div class="legend"><span><i></i>Speed (mph)</span><span>Slows for turns</span><span>Stops at some red lights</span><span>Random variation, no live traffic</span></div></div>
+<div class="grid g3 mt">
+<div class="card reveal"><h3>20 mph</h3><p>Neighborhood and residential streets.</p></div>
+<div class="card reveal d1"><h3>45 mph</h3><p>Main roads and arterials.</p></div>
+<div class="card reveal d2"><h3>75 mph</h3><p>Highways and freeways.</p></div>
+</div>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">Reliability</div><h2>It tells you when it drops, and fixes it</h2><p>A simulated location lives only as long as the connection to the phone. When the phone leaves Wi-Fi or Tailscale goes offline, your real location can show. ReLocate watches for that, tells you why, and reconnects without you doing anything.</p></div>
+<div class="timeline"><div class="track" role="img" aria-label="Connected, then dropped, then retrying, then reconnected"><div class="t1">Connected</div><div class="t2">Dropped</div><div class="t3">Retrying</div><div class="t4">Location sent again</div></div>
+<div class="marks"><div><b>Normal</b>Phone acknowledges the connection. Status says when it was last confirmed.</div><div><b>Phone leaves Wi-Fi</b>Link ends. Within about 90 seconds the server notices.</div><div><b>Alert after 45 seconds</b>Says why: on cellular, or Tailscale offline. Repeats every 30 minutes.</div><div><b>Phone answers</b>Reconnects, resumes the plan, sends the spot again, and alerts you.</div></div></div>
+<div class="grid g3 mt">
+<div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15z"/><path d="M10 21h4"/></svg></div><h3>Alerts that say why</h3><p>"Your iPhone is on cellular" and "Tailscale on your iPhone is offline" are different problems with different fixes. The alert names the one it found.</p></div>
+<div class="card reveal d1"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2"/><path d="M20 20v-5h-5"/></svg></div><h3>Reconnects and re-sends</h3><p>Retries at 5, 10, 20, 40 then 60 second intervals. It resumes the plan where it should be now, and re-sends the spot every 45 seconds in case the phone dropped it.</p></div>
+<div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.500" y="5" width="17" height="15" rx="2"/><path d="M3.500 10h17M8 3v4M16 3v4"/></svg></div><h3>Updates do not drop it</h3><p>After an update the new version takes over a running location, sends it again within seconds, and tells you it did.</p></div>
+</div>
+<div class="callout reveal mt"><b>Honest limit.</b> The server can tell that the phone accepted the command. It cannot see what Find My or another person's app shows. If the alert says it reconnected and Maps disagrees, trust Maps and run <code>troubleshoot</code>.</div>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">For assistants</div><h2>15 tools your assistant can use</h2><p>ReLocate is an MCP server. ChatGPT, Claude and other MCP clients see these tools and their descriptions. The server's own instructions tell an assistant to read history first and to call troubleshoot when something looks wrong.</p></div>
+<div class="grid g3"><div class="card tool reveal"><code>set_location</code><p>Put the phone at a place or coordinates for a set time, or until you turn it off. Can add small movement and an offset.</p></div><div class="card tool reveal"><code>drive</code><p>Drive from A to B along real roads, with turns, braking and some red lights, then stay at B.</p></div><div class="card tool reveal"><code>plan_day</code><p>A whole day in one call: stay, drive, stay, drive home. The server runs it by itself.</p></div><div class="card tool reveal"><code>turn_off</code><p>Stop faking and let the phone report its real location.</p></div><div class="card tool reveal"><code>status</code><p>What is on, where, whether it is driving, how long is left, and when the connection was last confirmed.</p></div><div class="card tool reveal"><code>history</code><p>Every change, from an assistant, the app or a schedule. Assistants read it first.</p></div><div class="card tool reveal"><code>alerts</code><p>Every push alert the server sent, with full text, so an assistant knows what you were told.</p></div><div class="card tool reveal"><code>troubleshoot</code><p>Checks each part and says in plain words what is wrong and what to do. Changes nothing.</p></div><div class="card tool reveal"><code>uptime</code><p>When the location was held and when it was down, with each outage and its cause.</p></div><div class="card tool reveal"><code>verify_location</code><p>What the phone itself last reported, compared with where it should be. Needs the optional Life360 check.</p></div><div class="card tool reveal"><code>check_connection</code><p>Can a new location be started right now? If not, the steps to fix it.</p></div><div class="card tool reveal"><code>whats_new</code><p>What changed in the latest version, and whether your assistant's tool list is out of date.</p></div><div class="card tool reveal"><code>save_place</code><p>Save a named place such as home, school or gym.</p></div><div class="card tool reveal"><code>list_places</code><p>List saved places.</p></div><div class="card tool reveal"><code>delete_place</code><p>Delete a saved place.</p></div></div>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">Checking it works</div><h2>Three ways to know the pin is holding</h2><p>Apple's developer connection can set a location but cannot read it back. So there are three ways to check, from most to least automatic.</p></div>
+<div class="grid g3">
+<div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></div><h3>1. The server checks</h3><p>Optional. With Life360 on the phone, ReLocate reads that app's log and compares what it reported with where the phone should be. It alerts after two wrong readings in a row. Life360 only logs when it gets an update, so silence is not proof.</p></div>
+<div class="card reveal d1"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.500 7.200L4 20l1-4.500A8 8 0 1 1 21 12z"/></svg></div><h3>2. Your assistant checks</h3><p>ChatGPT with precise location allowed can look at where the phone is while you chat. It is a spot check, not monitoring.</p></div>
+<div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg></div><h3>3. You check</h3><p>Open Maps. For what other people see, look from a second account. The connection is checked, the location is not.</p></div>
+</div>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">Privacy and security</div><h2>Built so nobody else is in the loop</h2><p>The full model is in the <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">security guide</a>. The short version:</p></div>
+<div class="grid g2">
+<div class="card reveal"><h3>Private by default</h3><p>The server listens on 127.0.0.1 only. You reach it through Tailscale, or through a Cloudflare Tunnel if ChatGPT needs a public link. The link contains a long random secret, and the app page sends a strict content policy.</p></div>
+<div class="card reveal d1"><h3>One phone, locked in</h3><p>The server only talks to the phone address you set during setup. A caller cannot point it at another device. Tailscale access rules can limit the phone's developer ports to your server.</p></div>
+<div class="card reveal"><h3>Alerts without coordinates</h3><p>Push alerts go through ntfy, which is optional. They carry place names and times that you chose, never coordinates.</p></div>
+<div class="card reveal d1"><h3>Your data stays local</h3><p>History, uptime, saved places and the pairing record live on your server. Keep the pairing file and the link private, and out of git.</p></div>
+</div>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">Compared with paid apps</div><h2>Free because you run it</h2><p>Paid location apps charge by the week or a one-time fee and run part of the system for you. ReLocate gives you the whole thing, and asks you to supply the machine.</p></div>
+<div class="tablewrap reveal"><table>
+<tr><th></th><th>ReLocate</th><th>Typical paid app</th></tr>
+<tr><td>Price</td><td class="yes">Free, MIT license</td><td>Weekly or one-time fee</td></tr>
+<tr><td>Account</td><td class="yes">None</td><td>Usually an access code or account</td></tr>
+<tr><td>Where your location data goes</td><td class="yes">Only your own machines</td><td class="mid">Depends on the vendor</td></tr>
+<tr><td>Source code</td><td class="yes">Open, you can read and change it</td><td class="no">Closed</td></tr>
+<tr><td>Works from ChatGPT or Claude</td><td class="yes">Yes, 15 tools</td><td class="no">Usually not</td></tr>
+<tr><td>Setup effort</td><td class="mid">10 to 30 minutes, one-time</td><td class="yes">Short</td></tr>
+<tr><td>Needs a computer that stays on</td><td class="mid">Yes, or a small server</td><td>Often only for setup</td></tr>
+<tr><td>Support</td><td class="mid">GitHub issues, best effort</td><td>Vendor support</td></tr>
+</table></div>
+<p class="reveal fine2">Paid column describes the category in general, not any one product.</p>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">Limits</div><h2>What it does not do</h2><p>We hide nothing, so here is everything that matters before you install it.</p></div>
+<div class="grid g2">
+<div class="card reveal"><ul class="list x"><li>It does not work on Android.</li><li>It cannot show "no location" or "last seen 30 minutes ago".</li><li>It cannot read what Find My shows on another account.</li><li>It does not use live traffic.</li></ul></div>
+<div class="card reveal d1"><ul class="list x"><li>Starting a session needs the phone on Wi-Fi.</li><li>If the phone dies, restarts or loses Tailscale, your real location shows.</li><li>It is early software, built and tested on one phone. Very long sessions are not proven.</li><li>It changes the whole phone's location, which may include emergency calls. In an emergency, say your address out loud.</li></ul></div>
+</div>
+</div></section>
+
+<section class="s"><div class="wrap">
+<div class="sec-head reveal"><div class="kicker">Get it running</div><h2>Three commands and a cable</h2><p>About 10 minutes on a Mac, 30 with a Linux server. The <a href="/setup/">setup guide</a> covers every step.</p></div>
+<div class="steps">
+<div class="step reveal"><h3>Get the code</h3><pre data-copy>git clone https://github.com/abasheer-rion/ReLocate
+cd ReLocate</pre></div>
+<div class="step reveal"><h3>Pair the phone, once</h3><p>Turn on Developer Mode, plug the phone in, tap Trust.</p><pre data-copy>./pair.sh user@your-server</pre></div>
+<div class="step reveal"><h3>Install and start</h3><p>It installs what it needs, creates your private link, starts the server and checks it can reach the phone.</p><pre data-copy>./setup.sh --phone 100.x.x.x --tz America/New_York</pre></div>
+</div>
+</div></section>
+
+<section class="s" id="faq"><div class="wrap narrow">
+<div class="sec-head reveal"><div class="kicker">FAQ</div><h2>Questions people ask</h2></div>
+<div class="reveal"><details><summary>Is it really free?</summary><p>Yes. There is no price, no trial, no account and no paid tier. The code is open source under the MIT license, so you run your own copy. The only cost is the computer it runs on, which can be one you already own.</p></details>
+<details><summary>Why is it free when similar apps charge?</summary><p>Those apps run a service for you and charge for it. ReLocate has no service. You install it on your own machine, so there is nothing for anyone to bill. Setup takes more effort than a paid app, and that is the trade.</p></details>
+<details><summary>What do I need to run it?</summary><p>An iPhone on iOS 17 or later, and a computer that stays on while you use it. A small Linux server is best because it keeps working when your laptop is closed. A Mac also works. You also need a free Tailscale account and a USB cable for the one-time pairing.</p></details>
+<details><summary>How long does setup take?</summary><p>About 10 minutes on a Mac and about 30 with a Linux server and Tailscale. Three steps on the phone (Developer Mode, Trust, pairing) must be done by hand because Apple requires it. Everything else is a script.</p></details>
+<details><summary>Does it work on Android?</summary><p>No. It uses an iPhone developer service, so it is iPhone only.</p></details>
+<details><summary>Do I need to jailbreak the phone?</summary><p>No. You turn on Developer Mode in Settings and pair the phone once with a cable.</p></details>
+<details><summary>Why isn&#x27;t it on the App Store?</summary><p>Apple does not let any app set the phone&#x27;s location. ReLocate runs on your own computer and talks to the phone through the developer tools Xcode uses. You use it through a web page you add to your home screen, or through ChatGPT or Claude.</p></details>
+<details><summary>Can I use it from ChatGPT or Claude?</summary><p>Yes. ReLocate is an MCP server with 15 tools. ChatGPT needs a public link to reach it, so you put a Cloudflare Tunnel in front. Claude Code can use it locally. You can also skip assistants and use the web page.</p></details>
+<details><summary>Does it keep working when I leave Wi-Fi?</summary><p>A session that is already running often survives a switch to cellular, but not always. Starting a session needs Wi-Fi, because iPhones refuse new developer connections on cellular. If the connection drops, ReLocate alerts you with the reason, keeps retrying, and sends your location again when the phone answers.</p></details>
+<details><summary>Which apps see the fake location?</summary><p>Apps read the location the phone reports, so they see the simulated one. I have checked it in Apple Maps. I have not fully tested what Life360 or Find My show on another person&#x27;s account. Check that yourself before relying on it.</p></details>
+<details><summary>Can it hide my location completely or show &#x27;last seen 30 minutes ago&#x27;?</summary><p>No. The phone accepts two commands from the server: set a spot, and stop faking. It has no &#x27;no location&#x27; state and no way to set a last-seen time. Both would need manual steps on the phone, such as Airplane Mode or pausing sharing in an app.</p></details>
+<details><summary>What happens if the phone dies or restarts?</summary><p>Your real location shows. ReLocate notices when the connection ends and tells you. After a restart you need to unlock the phone and start again, because iOS asks for the passcode before it will accept developer connections.</p></details>
+<details><summary>Is my location sent to anyone?</summary><p>Not by ReLocate. The server is yours and the phone connects to it over your own Tailscale network. Optional push alerts go through ntfy and carry place names and times, never coordinates. If you ask ChatGPT or Claude to use it, that assistant sees what you ask. Driving uses the public OSRM and Overpass servers for roads unless you host your own.</p></details>
+<details><summary>Is it legal?</summary><p>It is built for your own phone. Follow the laws where you live and the rules of any app or service you use it with. Emergency calls use the phone&#x27;s location, so tell the operator your address out loud if you need help.</p></details>
+<details><summary>How do I update it?</summary><p>Pull the new code and restart the service. A running location is handed to the new version and sent to the phone again, and you get an alert saying so.</p></details></div>
+</div></section>
+
+<div class="wrap"><div class="band-cta reveal"><h2>Run it yourself</h2><p>Free, open source and private. Read the code, try it on your phone, and tell us what breaks.</p><div class="cta"><a class="btn primary" href="/setup/">Set it up</a><a class="btn" href="https://github.com/abasheer-rion/ReLocate"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.7 5.4-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>Star on GitHub</a></div></div></div>
 </main>
-<footer><div class="wrap">
-<p>ReLocate is free, open source software. <a href="https://github.com/abasheer-rion/ReLocate">Source code on GitHub</a> · <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">Security</a> · <a href="https://github.com/abasheer-rion/ReLocate/issues">Report a problem</a></p>
-<p>Not affiliated with Apple, OpenAI, Anthropic, Tailscale or Life360. Those names belong to their owners.</p>
+<footer class="foot"><div class="wrap">
+<div class="cols">
+<div><a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#12171c" stroke="#2f3a44"/><path d="M16 5.5a7.5 7.5 0 0 0-7.5 7.5c0 5.6 7.5 13.5 7.5 13.5s7.5-7.9 7.5-13.5A7.5 7.5 0 0 0 16 5.5z" fill="#3ddc97"/><circle cx="16" cy="13" r="2.8" fill="#0a0d10"/></svg>ReLocate</a><p>Free, open source software that changes the GPS location of your own iPhone. You run it yourself.</p></div>
+<div><h4>Learn</h4><a href="/how-it-works/">How it works</a><a href="/setup/">Setup</a><a href="/troubleshooting/">Troubleshooting</a><a href="/#faq">FAQ</a></div>
+<div><h4>Project</h4><a href="https://github.com/abasheer-rion/ReLocate">Source code</a><a href="https://github.com/abasheer-rion/ReLocate/issues">Report a problem</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/LICENSE">MIT license</a><a href="/llms.txt">llms.txt</a></div>
+<div><h4>Docs on GitHub</h4><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">Security</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/VERIFY.md">Checking the pin</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/TESTING.md">Phone tests</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a></div>
+</div>
+<p class="fine">ReLocate is not affiliated with Apple, OpenAI, Anthropic, Tailscale or Life360. Those names belong to their owners. This site has no analytics, no cookies and no trackers. Last updated December 18, 2026.</p>
 </div></footer>
 </body>
 </html>

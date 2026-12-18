@@ -472,7 +472,7 @@ class VerifyTests(unittest.TestCase):
 
     def test_whats_new_lists_only_newer_releases(self):
         new = self.m.whats_new({"seen_version": "2026.12.17"})
-        self.assertEqual([r["version"] for r in new["new_since_then"]], [self.m.RELEASES[0][0]])
+        self.assertEqual([r["version"] for r in new["new_since_then"]], [r[0] for r in self.m.RELEASES[:-1]])
         self.assertEqual(self.m.whats_new({"seen_version": self.m.VERSION})["new_since_then"], [])
         self.assertIn("troubleshoot", self.m.whats_new({})["tools"])
 
@@ -595,7 +595,7 @@ class ReliabilityTests(MCPTests):
             time.sleep(0.25)
         self.assertEqual(state["phase"], "on")
         self.assertNotEqual(state["helper_pid"], old["helper_pid"])
-        self.assertIn("Location re-applied after the update", [a["title"] for a in self.call("alerts")["alerts"]])
+        self.assertIn("Location re-sent after the update", [a["title"] for a in self.call("alerts")["alerts"]])
         self.assertTrue((self.root / "pin").exists())
         self.call("turn_off")
         self.assertEqual(self.wait_for("off")["phase"], "off")
@@ -626,6 +626,33 @@ class ResumeTests(unittest.TestCase):
                         break
                     time.sleep(0.2)
                 self.assertTrue((root / "pin").read_text().startswith("12.0"))  # and the next point arrives on its own clock
+            finally:
+                proc.kill()
+                proc.wait()
+                proc.stdout.close()
+
+
+class ReassertTests(unittest.TestCase):
+    def test_spot_is_sent_again_if_the_phone_loses_it(self):
+        import tempfile
+        from datetime import datetime, timedelta, timezone
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gpx = root / "route.gpx"
+            stamp = (datetime.now(timezone.utc) - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+            gpx.write_text(f'<gpx><trkpt lat="5.0" lon="1.0"><time>{stamp}Z</time></trkpt></gpx>')
+            env = {**os.environ, "FAKE_ROOT": tmp, "PYTHONPATH": install_fake_package(root), "LOCATION_BENCH_REASSERT": "0.6"}
+            proc = subprocess.Popen([sys.executable, str(Path(__file__).with_name("location_runner.py")), "play", str(gpx)],
+                                    env=env, stdout=subprocess.PIPE, text=True)
+            try:
+                proc.stdout.readline()
+                self.assertTrue((root / "pin").exists())
+                (root / "pin").unlink()  # the phone dropped the simulated spot
+                for _ in range(40):
+                    if (root / "pin").exists():
+                        break
+                    time.sleep(0.2)
+                self.assertTrue((root / "pin").read_text().startswith("5.0"))
             finally:
                 proc.kill()
                 proc.wait()

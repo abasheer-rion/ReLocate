@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Troubleshooting ReLocate: drops, alerts and fixes</title>
+<meta name="description" content="What each ReLocate alert means, the two usual causes of a dropped location, the tools an assistant can use to find out what happened, and how to update.">
+<link rel="canonical" href="https://relocate.endyland.com/troubleshooting/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0a0d10">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ReLocate">
+<meta property="og:title" content="Troubleshooting ReLocate: drops, alerts and fixes">
+<meta property="og:description" content="What each ReLocate alert means, the two usual causes of a dropped location, the tools an assistant can use to find out what happened, and how to update.">
+<meta property="og:url" content="https://relocate.endyland.com/troubleshooting/">
+<meta property="og:image" content="https://relocate.endyland.com/img/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ReLocate: change your iPhone's location by asking ChatGPT or Claude. Free and open source.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/main.js"></script>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Troubleshooting ReLocate: drops, alerts and fixes", "description": "What each ReLocate alert means, the two usual causes of a dropped location, the tools an assistant can use to find out what happened, and how to update.", "url": "https://relocate.endyland.com/troubleshooting/"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#12171c" stroke="#2f3a44"/><path d="M16 5.5a7.5 7.5 0 0 0-7.5 7.5c0 5.6 7.5 13.5 7.5 13.5s7.5-7.9 7.5-13.5A7.5 7.5 0 0 0 16 5.5z" fill="#3ddc97"/><circle cx="16" cy="13" r="2.8" fill="#0a0d10"/></svg>ReLocate</a>
+<nav class="main" aria-label="Main"><a href="/how-it-works/">How it works</a><a href="/setup/">Setup</a><a href="/troubleshooting/" aria-current="page">Troubleshooting</a><a href="/#faq">FAQ</a></nav>
+<span class="spacer"></span>
+<a class="btn sm" href="https://github.com/abasheer-rion/ReLocate"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.7 5.4-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>GitHub</a>
+<a class="btn sm primary" href="/setup/">Get started</a>
+<button class="btn sm menu" type="button" aria-label="Menu" aria-expanded="false">Menu</button>
+</div></header>
+<main id="main">
+<div class="wrap narrow page">
+<div class="kicker">Troubleshooting</div><h1>When the location drops</h1><p class="lead">ReLocate watches its own connection. If the phone stops answering, you get an alert that says why, and the server keeps trying until it can send your location again.</p><div class="toc"><a href="#causes">Usual causes</a><a href="#alerts">Alerts</a><a href="#tools">Assistant tools</a><a href="#common">Common problems</a><a href="#logs">Logs</a><a href="#update">Updating</a></div>
+
+<h2 id="causes">The two usual causes</h2>
+<div class="grid g2">
+<div class="card"><h3>The phone went onto cellular</h3><p>iPhones accept a new developer connection only on Wi-Fi. A session that was already running often survives, but not always. Join Wi-Fi and ReLocate reconnects.</p></div>
+<div class="card"><h3>Tailscale on the phone went offline</h3><p>Open the Tailscale app. Do not force-quit it. Check the phone has signal or Wi-Fi, and that battery saving is not stopping Tailscale in the background.</p></div>
+</div>
+<h2 id="alerts">What each alert means</h2>
+<div class="tablewrap"><table><tr><th>Alert</th><th>What happened</th><th>What to do</th></tr><tr><td>Fake location DROPPED</td><td>The connection to the phone ended. Your real location may show.</td><td>Read the reason in the alert. Usually nothing else: it reconnects by itself.</td></tr><tr><td>Still not connected</td><td>It has been down for another 30 minutes.</td><td>Fix the reason in the alert: join Wi-Fi, or open Tailscale.</td></tr><tr><td>Fake location is back</td><td>It reconnected and sent your location again.</td><td>Nothing. If Maps disagrees, run troubleshoot.</td></tr><tr><td>Your location looks WRONG</td><td>Life360 reported a place far from where you should be, twice in a row.</td><td>Check Maps. Ask your assistant to run troubleshoot.</td></tr><tr><td>Can't verify your location</td><td>The server has not been able to read Life360 for 30 minutes.</td><td>Check Tailscale and that Life360 is allowed to run in the background.</td></tr><tr><td>Couldn't confirm turn-off</td><td>The stop was sent but the phone could not be reached to confirm it.</td><td>Join Wi-Fi. It retries by itself.</td></tr><tr><td>ReLocate updated</td><td>A new version started. A running location is re-sent.</td><td>Nothing.</td></tr></table></div>
+<h2 id="tools">Ask your assistant</h2>
+<p>If ChatGPT or Claude is connected, these tools answer most questions without opening a terminal:</p>
+<ul>
+<li><code>troubleshoot</code>: checks each part and says what to do. It changes nothing.</li>
+<li><code>alerts</code>: every push alert the server sent, with full text.</li>
+<li><code>uptime</code>: when the location was held and when it was down, with each outage and its cause.</li>
+<li><code>history</code>: every change, including ones from the app or a schedule.</li>
+<li><code>check_connection</code>: can a new location be started right now?</li>
+<li><code>whats_new</code>: what changed, and whether the assistant's tool list is out of date.</li>
+</ul>
+<p>The app's Health page shows the same information.</p>
+<h2 id="common">Common problems</h2>
+<details><summary>The alert said it reconnected, but Maps did not change</summary><p>The server can only tell that the phone accepted the command. It cannot see what the phone shows. ReLocate re-sends the spot every 45 seconds, so one the phone drops comes back. If Maps still shows your real spot, run troubleshoot, then close and reopen Maps.</p></details>
+<details><summary>Starting fails</summary><p>The phone must be unlocked, on Wi-Fi, with Developer Mode on and Tailscale running. Run the connection check in the app. It says what to fix.</p></details>
+<details><summary>After a phone restart nothing works</summary><p>iOS asks for the passcode before it accepts developer connections. Unlock the phone once, make sure Tailscale is running, and start again.</p></details>
+<details><summary>Life360 says I'm somewhere else</summary><p>If you set up the optional check, it reports a far-away place only after two separate readings. Check Maps first. Life360 only writes a reading when it gets an update, so a still phone can be quiet for a long time.</p></details>
+<details><summary>My assistant does not see the new tools</summary><p>ChatGPT keeps the tool list from when you added the connector. Delete the connector, add it again, and start a new chat. Then ask it to run whats_new.</p></details>
+<details><summary>I turned it off on cellular and my real location did not come back</summary><p>The session is closed, so the phone should go back to its real location within about a minute. The server keeps retrying a confirmation until the phone is on Wi-Fi. Reopen Maps.</p></details>
+<h2 id="logs">Logs on the server</h2>
+<p>In the state folder (<code>~/.local/state/location-bench-mcp</code> by default): <code>helper.log</code> is dated and says why each connection ended, <code>uptime.jsonl</code> is the up and down record, and <code>history.jsonl</code> is everything that happened. For the service itself use <code>journalctl --user -u relocate</code>.</p>
+<h2 id="update">Updating</h2>
+<pre data-copy>git pull
+systemctl --user restart relocate</pre>
+<p>A running location is handed to the new version, and you get an alert. If you used another name with <code>--name</code>, use that.</p>
+<h2 id="help">Still stuck?</h2>
+<p>Open an issue on <a href="https://github.com/abasheer-rion/ReLocate/issues">GitHub</a> and include the output of <code>troubleshoot</code> with addresses removed, your iOS version, and whether you were on Wi-Fi or cellular.</p>
+
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="cols">
+<div><a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#12171c" stroke="#2f3a44"/><path d="M16 5.5a7.5 7.5 0 0 0-7.5 7.5c0 5.6 7.5 13.5 7.5 13.5s7.5-7.9 7.5-13.5A7.5 7.5 0 0 0 16 5.5z" fill="#3ddc97"/><circle cx="16" cy="13" r="2.8" fill="#0a0d10"/></svg>ReLocate</a><p>Free, open source software that changes the GPS location of your own iPhone. You run it yourself.</p></div>
+<div><h4>Learn</h4><a href="/how-it-works/">How it works</a><a href="/setup/">Setup</a><a href="/troubleshooting/">Troubleshooting</a><a href="/#faq">FAQ</a></div>
+<div><h4>Project</h4><a href="https://github.com/abasheer-rion/ReLocate">Source code</a><a href="https://github.com/abasheer-rion/ReLocate/issues">Report a problem</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/LICENSE">MIT license</a><a href="/llms.txt">llms.txt</a></div>
+<div><h4>Docs on GitHub</h4><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">Security</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/VERIFY.md">Checking the pin</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/TESTING.md">Phone tests</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a></div>
+</div>
+<p class="fine">ReLocate is not affiliated with Apple, OpenAI, Anthropic, Tailscale or Life360. Those names belong to their owners. This site has no analytics, no cookies and no trackers. Last updated December 18, 2026.</p>
+</div></footer>
+</body>
+</html>

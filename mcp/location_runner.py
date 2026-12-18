@@ -7,6 +7,7 @@ Must run under the Python that has pymobiledevice3 installed.
 import asyncio
 import os
 import sys
+import time
 from datetime import datetime, timezone
 
 from pymobiledevice3.services.dvt.instruments.location_simulation_base import (
@@ -16,6 +17,9 @@ from pymobiledevice3.services.dvt.instruments.location_simulation_base import (
 
 
 RESUME = os.environ.get("LOCATION_BENCH_RESUME") == "1"
+# Send the current spot again this often. A real phone keeps reporting, and iOS may drop a simulated spot while
+# an old connection is still being torn down, so a spot sent once can quietly vanish. 0 = off.
+REASSERT = float(os.environ.get("LOCATION_BENCH_REASSERT", "45"))
 
 
 def version(filename):
@@ -32,6 +36,16 @@ def acknowledge(filename, playing):
 
 async def follow(self, filename, *args, **kwargs):
     first = True
+    sent = {"at": 0.0, "where": None}
+
+    async def put(point):
+        await self.set(point.latitude, point.longitude)
+        sent["at"], sent["where"] = time.monotonic(), point
+
+    async def keep_alive():
+        if REASSERT and sent["where"] and time.monotonic() - sent["at"] >= REASSERT:
+            await put(sent["where"])
+
     while True:
         playing = version(filename)
         offset, acked = None, False
@@ -52,9 +66,10 @@ async def follow(self, filename, *args, **kwargs):
                 if wait <= 0:
                     break
                 await asyncio.sleep(min(wait, 0.5))
+                await keep_alive()
             if version(filename) != playing:
                 break
-            await self.set(point.latitude, point.longitude)
+            await put(point)
             if not acked:
                 acknowledge(filename, playing)
                 acked = True
@@ -63,6 +78,7 @@ async def follow(self, filename, *args, **kwargs):
                 first = False
         while version(filename) == playing:
             await asyncio.sleep(0.5)
+            await keep_alive()
 
 
 if __name__ == "__main__":

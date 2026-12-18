@@ -801,11 +801,12 @@ def worker(session_id, adopt=False):
                             trace(f"reconnected after {round(took)} s")
                             log_event("up", why="reconnected", down_seconds=round(took))
                             if updating:
-                                notify("Location re-applied after the update", f"ReLocate {VERSION} is running. Your fake location was put back at "
-                                       f"{clock(time.time())}, about {max(1, round(took))} seconds after the update.")
+                                notify("Location re-sent after the update", f"ReLocate {VERSION} is running. I sent your location to the phone again at "
+                                       f"{clock(time.time())}, {max(1, round(took))} seconds after the update, and the phone accepted it. "
+                                       "I can't see what the phone shows. If Maps still shows your real spot, tell me.")
                             elif alerted_at is not None:
-                                notify("Fake location is back", f"Reconnected at {clock(time.time())} after {how_long(took)}. "
-                                       "Your iPhone is holding the fake location again.")
+                                notify("Fake location is back", f"Reconnected at {clock(time.time())} after {how_long(took)} and sent your location "
+                                       "to the phone again. It accepted it, but I can't see what the phone shows. If Maps still shows your real spot, tell me.")
                             updating = False
                             down_since = alerted_at = None
                             next_check, bad = time.time() + 30, 0
@@ -844,13 +845,17 @@ def worker(session_id, adopt=False):
             awake.terminate()
 
 
-VERSION = "2026.12.18"
+VERSION = "2026.12.18.2"
 RELEASES = [
+    ("2026.12.18.2", [
+        "The server now re-sends your spot every 45 seconds, so a spot the phone drops comes back by itself.",
+        "Alerts no longer say the phone 'is holding' the location. They say the phone accepted the command, and that the server cannot see what the phone shows."]),
     ("2026.12.18", [
         "Reconnects by itself: if the phone drops off (cellular, Tailscale off, locked), the server keeps trying and puts the pin back as soon as the phone answers, without moving the day's schedule.",
         "Alerts now say why (phone on cellular vs Tailscale offline), repeat every 30 minutes while it is down, and say when it is back.",
         "Every push alert is also kept in the alerts tool, so an assistant can read what the owner was told.",
-        "An update re-applies a running pin by itself and sends an alert saying so.",
+        "An update re-sends a running pin by itself and sends an alert saying so. The server now re-sends the spot every 45 seconds, so a spot the phone drops comes back.",
+        "Alerts no longer claim the phone 'is holding' the location: the server can only say the phone accepted the command.",
         "New tools: whats_new (this), troubleshoot (checks every part and says what to do), uptime (when the pin was up or down).",
         "Status now says when the connection was last confirmed instead of always saying the phone accepted it.",
         "The Life360 check ignores old readings and needs two bad readings before it raises an alarm; its verdict goes stale after 30 minutes.",
@@ -1008,7 +1013,8 @@ def troubleshoot():
     elif phase == "on" and any(c["part"] == "Connection to the phone" and c["ok"] is None for c in checks):
         diagnosis = "The server is holding the pin. It can't check the phone's side of the connection from here."
     elif phase == "on":
-        diagnosis = "Working: the server is holding the pin and the phone is acknowledging it."
+        diagnosis = ("The server is holding the connection and the phone is acknowledging it. That does not prove the phone shows "
+                     "the fake spot: check Maps.")
         if VERIFY and verification().get("verdict") == "off":
             diagnosis += " But Life360 last reported a wrong spot; check Maps."
     elif state.get("needs_restore"):
@@ -1712,6 +1718,7 @@ def adopt_running_session():
             trace("update: could not stop the old worker; leaving the session as it is")
             return False
         kill_orphan(state)
+        time.sleep(4)  # let the phone finish closing the old connection, or it can clear the spot we are about to send
         state.update(phase="reconnecting", helper_pid=None, down_since=time.time())
         write_state(state)
         trace(f"update to {VERSION}: replacing the old worker; it reconnects and resumes the plan")

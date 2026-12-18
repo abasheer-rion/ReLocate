@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How ReLocate works: connection, routes, reliability and security</title>
+<meta name="description" content="A plain technical explanation of how ReLocate changes an iPhone&#x27;s location: the developer connection, routes and speeds, drop detection and reconnecting, updates, checking, and security.">
+<link rel="canonical" href="https://relocate.endyland.com/how-it-works/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0a0d10">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ReLocate">
+<meta property="og:title" content="How ReLocate works: connection, routes, reliability and security">
+<meta property="og:description" content="A plain technical explanation of how ReLocate changes an iPhone&#x27;s location: the developer connection, routes and speeds, drop detection and reconnecting, updates, checking, and security.">
+<meta property="og:url" content="https://relocate.endyland.com/how-it-works/">
+<meta property="og:image" content="https://relocate.endyland.com/img/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ReLocate: change your iPhone's location by asking ChatGPT or Claude. Free and open source.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script src="/main.js"></script>
+<link rel="stylesheet" href="/style.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "How ReLocate works: connection, routes, reliability and security", "description": "A plain technical explanation of how ReLocate changes an iPhone's location: the developer connection, routes and speeds, drop detection and reconnecting, updates, checking, and security.", "url": "https://relocate.endyland.com/how-it-works/"}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#12171c" stroke="#2f3a44"/><path d="M16 5.5a7.5 7.5 0 0 0-7.5 7.5c0 5.6 7.5 13.5 7.5 13.5s7.5-7.9 7.5-13.5A7.5 7.5 0 0 0 16 5.5z" fill="#3ddc97"/><circle cx="16" cy="13" r="2.8" fill="#0a0d10"/></svg>ReLocate</a>
+<nav class="main" aria-label="Main"><a href="/how-it-works/" aria-current="page">How it works</a><a href="/setup/">Setup</a><a href="/troubleshooting/">Troubleshooting</a><a href="/#faq">FAQ</a></nav>
+<span class="spacer"></span>
+<a class="btn sm" href="https://github.com/abasheer-rion/ReLocate"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.7 5.4-5.27 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>GitHub</a>
+<a class="btn sm primary" href="/setup/">Get started</a>
+<button class="btn sm menu" type="button" aria-label="Menu" aria-expanded="false">Menu</button>
+</div></header>
+<main id="main">
+<div class="wrap narrow page">
+<div class="kicker">Technical overview</div><h1>How ReLocate works</h1><p class="lead">Nothing here is hidden. This is how the pieces fit, what each one can and cannot do, and where your data goes.</p><div class="toc"><a href="#parts">The parts</a><a href="#phone">Phone connection</a><a href="#routes">Routes and speeds</a><a href="#reliability">Reliability</a><a href="#updates">Updates</a><a href="#verify">Checking it</a><a href="#security">Security</a><a href="#disk">What is stored</a><a href="#tests">Tests</a></div>
+
+<h2 id="parts">The parts</h2>
+<div class="grid g2">
+<div class="card"><h3>The server process</h3><p>One Python program, standard library only. It speaks MCP over a local pipe (for Claude Code) or over HTTPS at a private path (for ChatGPT and the app). It also serves the app page.</p></div>
+<div class="card"><h3>The worker</h3><p>A separate process that holds the phone connection for as long as a location is on. It survives a restart of the server, so updating the server does not drop the pin.</p></div>
+<div class="card"><h3>The runner</h3><p>A small program that plays a track of coordinates to the phone. Replacing the track file switches the phone to the new track over the same connection, which is how a move or a drive starts without reconnecting.</p></div>
+<div class="card"><h3>The phone link</h3><p>pymobiledevice3 talks to the iPhone's developer service over Tailscale, using the pairing record you created once with a cable.</p></div>
+</div>
+
+<h2 id="phone">How the phone connection works</h2>
+<p>iOS has a developer service that Xcode uses to simulate a location while you test an app. It accepts two commands that matter here: set a spot, and stop simulating. It does not report the current location back.</p>
+<p>ReLocate pairs with the phone once over USB. After that it reaches the phone over Tailscale using that pairing, so the server can be anywhere. While a session is on, the worker keeps the connection open and sends points from the track. Because the track holds timestamps, a drive is a list of points one second apart, and a stay is one point.</p>
+<p>iPhones accept a new developer connection only on Wi-Fi. Once a session is open it can often continue on cellular, but iOS may close it, so ReLocate treats cellular as a risk to be watched, not a guarantee.</p>
+
+<h2 id="routes">How routes and speeds are made</h2>
+<ul>
+<li><b>Roads:</b> OSRM returns the route and a typical speed for each road segment. You can host your own OSRM.</li>
+<li><b>Speeds:</b> segment speeds map to realistic bands: about 20 mph on residential streets, 35 on collectors, 45 on main roads, 50 to 70 on fast roads and 75 on highways. Speed changes gradually, slows for sharp turns, and varies a little at random.</li>
+<li><b>Red lights:</b> traffic signal positions come from OpenStreetMap through Overpass. Some are chosen to stop at, for a random wait.</li>
+<li><b>Limits:</b> up to 12 stops per plan, 72 hours per stay, 2,000 m of wander and 5,000 m of offset.</li>
+</ul>
+
+<h2 id="reliability">Reliability design</h2>
+<p>A simulated location lives only as long as the connection. So the worker checks the connection and acts when it ends.</p>
+<ul>
+<li><b>Detecting a drop:</b> every 30 seconds the worker asks the operating system when the phone last acknowledged the connection. If that is older than 90 seconds on two checks in a row, or the runner exits, the link is treated as lost.</li>
+<li><b>Alerting:</b> if it is still down after 45 seconds, you get an alert that names the cause: Tailscale on the phone is offline, or the phone is online but refusing connections, which usually means cellular. It repeats every 30 minutes while down.</li>
+<li><b>Reconnecting:</b> it probes the phone at 5, 10, 20, 40 and then every 60 seconds. When the phone answers it starts a new runner in resume mode, which skips to where the plan is now instead of replaying it, so a day's schedule keeps its clock.</li>
+<li><b>Re-sending:</b> the runner sends the current spot again every 45 seconds, so a spot the phone dropped comes back. A real phone also reports continuously.</li>
+<li><b>Honest status:</b> status says when the connection was last confirmed, and says "unconfirmed" if it has not been for two minutes. Alerts say the phone accepted the command. They do not claim to know what the phone shows.</li>
+<li><b>Logs:</b> a dated trace says why each connection ended, and an uptime log records every outage.</li>
+</ul>
+
+<h2 id="updates">Updates</h2>
+<p>You pull the code and restart the service. The worker holding your pin belongs to the old version, so the new server stops it, starts a new worker, reconnects and sends the spot again within seconds. You get an alert that an update was installed and another when the location was re-sent.</p>
+
+<h2 id="verify">Checking that the phone shows the pin</h2>
+<p>The developer connection cannot read the location, so ReLocate has an optional check. Life360 writes the location iOS gave it into the phone's system log, and the server can listen to that one app's log over the same connection.</p>
+<ul>
+<li>It compares each reading with where the phone should be, or with the route while driving.</li>
+<li>It ignores readings whose own timestamp is old, and needs two separate wrong readings at least 90 seconds apart before it alerts.</li>
+<li>A verdict older than 30 minutes shows as stale, because Life360 only logs when it gets an update.</li>
+<li>It keeps the verdict, a distance, and a short rolling record of recent readings rounded to about 1 km. It does not keep the log itself.</li>
+</ul>
+
+<h2 id="security">Security model</h2>
+<table><tr><th>Who</th><th>What they can see</th></tr>
+<tr><td>ChatGPT or Claude</td><td>Everything you ask and every answer, including coordinates</td></tr>
+<tr><td>Cloudflare, if you use a public link</td><td>Traffic to your link. It ends TLS at its edge</td></tr>
+<tr><td>ntfy, if you turn on alerts</td><td>Alert text: place names, times, distances. No coordinates</td></tr>
+<tr><td>OSRM and Overpass, if you drive</td><td>The start and end of a drive. Host your own to avoid this</td></tr>
+<tr><td>Apple and your phone's apps</td><td>The simulated location, plus signals such as your IP address</td></tr>
+</table>
+<p class="mt14">Three setups, from most private: local only with Claude Code on the same machine, Tailscale only with <code>tailscale serve</code> and no tunnel, and a public link through a Cloudflare Tunnel (the only one ChatGPT can use). See the <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">security guide</a> for the checklist and what to do if your link leaks.</p>
+
+<h2 id="disk">What is stored on your server</h2>
+<ul>
+<li><code>token</code>: the secret in your link</li>
+<li><code>~/.pymobiledevice3/remote_*.plist</code>: the pairing record. Treat it like a key</li>
+<li><code>history.jsonl</code>: every change and alert, with coordinates, readable by connected assistants</li>
+<li><code>uptime.jsonl</code>, <code>helper.log</code>, <code>readings.jsonl</code>: up and down record, dated trace, rounded verification readings</li>
+<li><code>places.json</code>: saved places</li>
+</ul>
+
+<h2 id="tests">Tests</h2>
+<p>There are 50 automated tests that run against a fake phone connection, covering reconnecting, update handover, stale readings, alerts and redaction. There are also ten checks to run on your own phone, including Wi-Fi to cellular and turning off while on cellular. The list is in the <a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/TESTING.md">testing guide</a>.</p>
+<p>Not yet proven: very long sessions, and reconnecting after cellular on every iOS version. If you try it, please report what happens.</p>
+
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<div class="cols">
+<div><a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#12171c" stroke="#2f3a44"/><path d="M16 5.5a7.5 7.5 0 0 0-7.5 7.5c0 5.6 7.5 13.5 7.5 13.5s7.5-7.9 7.5-13.5A7.5 7.5 0 0 0 16 5.5z" fill="#3ddc97"/><circle cx="16" cy="13" r="2.8" fill="#0a0d10"/></svg>ReLocate</a><p>Free, open source software that changes the GPS location of your own iPhone. You run it yourself.</p></div>
+<div><h4>Learn</h4><a href="/how-it-works/">How it works</a><a href="/setup/">Setup</a><a href="/troubleshooting/">Troubleshooting</a><a href="/#faq">FAQ</a></div>
+<div><h4>Project</h4><a href="https://github.com/abasheer-rion/ReLocate">Source code</a><a href="https://github.com/abasheer-rion/ReLocate/issues">Report a problem</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/LICENSE">MIT license</a><a href="/llms.txt">llms.txt</a></div>
+<div><h4>Docs on GitHub</h4><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/SECURITY.md">Security</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/VERIFY.md">Checking the pin</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/TESTING.md">Phone tests</a><a href="https://github.com/abasheer-rion/ReLocate/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a></div>
+</div>
+<p class="fine">ReLocate is not affiliated with Apple, OpenAI, Anthropic, Tailscale or Life360. Those names belong to their owners. This site has no analytics, no cookies and no trackers. Last updated December 18, 2026.</p>
+</div></footer>
+</body>
+</html>
