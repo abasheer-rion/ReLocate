@@ -10,6 +10,13 @@ Self-hosted. No jailbreak. Turns itself back off.
 
 </div>
 
+## Why this one
+
+- **Free and open source.** No subscription, no trial, no account.
+- **Runs on your own machine.** Your location never passes through a service anyone else runs.
+- **A whole day from one sentence.** Stay here, drive there at realistic speeds, drive home.
+- **It checks itself.** Notifications, a history, and an optional check that your phone really reports the pin.
+
 ## What you can say
 
 | You say | What happens |
@@ -19,11 +26,12 @@ Self-hosted. No jailbreak. Turns itself back off.
 | "Keep me here tonight, drive me to the convention center tomorrow, then drive home" | One schedule, run by your server |
 | "Stay here until I say so" | No timer |
 | "Save this as gym" | A place you can reuse |
+| "Is it working?" | Says what's on, and whether the phone agrees |
 | "Turn it off" | Back to your real location |
 
 You get a push notification when it turns on, leaves, arrives, turns off or drops.
 
-## There's an app too
+## The app
 
 A private web page served by your own machine. Add it to your iPhone's home screen. Directions, schedules, saved places, history and tests are all in there. ChatGPT and Claude can read the same history, so they know what you did from the app.
 
@@ -40,27 +48,34 @@ flowchart LR
 
 It uses [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) to talk to the same developer service Xcode uses to simulate a location. Your server holds the connection, so your laptop can be off.
 
-## Get started
+## Install
 
-You need:
+You need an iPhone on iOS 17 or later and a computer that stays on. **A small Linux server is best**, because it keeps your location running while your laptop is closed. A Mac works too.
 
-- An iPhone on iOS 17 or later, with Developer Mode on
-- A computer to run it on. **A small always-on Linux server is recommended.** A Mac works if it stays awake
-- [Tailscale](https://tailscale.com) (free) if you want it to keep working when you leave home
-
-Try it on a Mac in two minutes:
+About 10 minutes on a Mac, 30 with a server and Tailscale.
 
 ```sh
 git clone https://github.com/abasheer-rion/ReLocate
 cd ReLocate
-python3 -m venv .venv
-.venv/bin/pip install pymobiledevice3
-claude mcp add relocate \
-  -e LOCATION_BENCH_HELPER=$PWD/.venv/bin/pymobiledevice3 \
-  -- python3 $PWD/mcp/location_mcp.py
 ```
 
-Then ask Claude: *"Can you connect to my iPhone?"*
+**1. Pair your iPhone, once.** Turn on Developer Mode, plug the phone in, then:
+
+```sh
+./pair.sh user@your-server     # or just ./pair.sh if this computer is the one running it
+```
+
+**2. Set it up.** On the machine that will run it:
+
+```sh
+./setup.sh --phone 100.x.x.x --tz America/New_York
+```
+
+That installs what it needs, creates your private link, starts the server and checks it can reach your phone. Add `--tailscale-serve` to reach the app only from your own devices, and `--ntfy <url>` for notifications.
+
+**3. Use it.** Open the link it prints, add it to your home screen, or connect ChatGPT or Claude. The [setup guide](docs/SETUP.md) covers Tailscale and the connection steps.
+
+Apple requires the iPhone steps (Developer Mode, Trust, pairing) to be done by hand. Everything else is automated.
 
 ## Guides
 

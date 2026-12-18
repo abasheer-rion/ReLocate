@@ -15,11 +15,10 @@ Life360 writes the location iOS gives it into the phone's system log. ReLocate c
 To turn it on:
 
 1. Install Life360 on the iPhone, sign in and allow location **Always** with **Precise** on. Leave it running in the background.
-2. Set up ReLocate on a server with `LOCATION_BENCH_ADDRESS` ([Setup](SETUP.md)).
-3. Add this to the service's environment and restart it:
+2. Set up ReLocate on a server ([Setup](SETUP.md)) and turn checking on:
 
    ```sh
-   LOCATION_BENCH_VERIFY=life360
+   ./setup.sh --phone 100.x.x.PHONE --verify life360
    ```
 
 What it does while a fake location is on:

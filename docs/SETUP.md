@@ -47,40 +47,33 @@ Tailscale is a private network between your own devices. It's how your server re
    {"src": ["100.x.x.SERVER"], "dst": ["100.x.x.PHONE"], "ip": ["tcp:49152-65535"]}
    ```
 
-## 4. Set up the server
+## 4. Pair, and set up the server
 
-On the server, clone the repo and install the same way as step 2. Then copy the pairing record that step 2 created on your Mac (it's in `~/.pymobiledevice3/`) to the same folder on the server, over SSH. **That file can control your phone's developer services. Treat it like a password.**
-
-Check that the server can reach the phone, with the phone unlocked and on Wi-Fi:
+On the computer the iPhone is plugged into (unlocked, Developer Mode on), from the ReLocate folder:
 
 ```sh
-.venv/bin/pymobiledevice3 remote rsd-info --remotepairing-host 100.x.x.PHONE
+./pair.sh user@your-server
 ```
 
-A list of services means you're good.
+It pairs once and copies the pairing to your server over SSH. **That file can control your phone's developer services. Treat it like a password.**
 
 ## 5. Run ReLocate
 
+On the server, in the same folder:
+
 ```sh
-python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > token
-chmod 600 token
-export LOCATION_BENCH_HELPER=$PWD/.venv/bin/pymobiledevice3
-export LOCATION_BENCH_ADDRESS=100.x.x.PHONE
-export LOCATION_BENCH_TZ=America/New_York
-python3 mcp/location_mcp.py --http 8791 token
+./setup.sh --phone 100.x.x.PHONE --tz America/New_York --tailscale-serve
 ```
 
-It listens on `127.0.0.1` only. To keep it running after a reboot, put it in a systemd service with `KillMode=process`, so restarting the service doesn't end a location that's already on.
+It installs everything inside the folder, writes your settings (readable only by you), starts a service that comes back after a reboot, and tests the connection to your phone. It listens on `127.0.0.1` only, and restarting it never ends a fake location that's already running.
+
+Running it again keeps your token and settings. If the phone isn't reachable, unlock it, join Wi-Fi, turn Tailscale on and run it again.
+
+Without a server, run `./setup.sh --run` on a Mac that stays awake (prefix with `caffeinate -i`).
 
 ## 6. Open the app on your iPhone
 
-The private way, reachable only from your own devices:
-
-```sh
-sudo tailscale serve --bg 8791
-```
-
-Open `https://<server-name>.<your-tailnet>.ts.net/<token>/` on the iPhone with Tailscale on. In Safari, tap **Share → Add to Home Screen**.
+`setup.sh` printed your private link. With `--tailscale-serve` it looks like `https://<server-name>.<your-tailnet>.ts.net/<token>/` and works only on your own devices. Open it on the iPhone with Tailscale on. (Tailscale needs HTTPS turned on for your tailnet: admin console → DNS → HTTPS Certificates.) In Safari, tap **Share → Add to Home Screen**.
 
 ## 7. Connect ChatGPT (optional)
 
@@ -96,13 +89,11 @@ Read [Security](SECURITY.md) before you do this step.
 
 1. Install **ntfy** from the App Store.
 2. Make up a long random topic and subscribe to it in the app.
-3. On the server:
+3. On the server: `./setup.sh --ntfy https://ntfy.sh/your-long-random-topic`
 
-   ```sh
-   (umask 077; echo "https://ntfy.sh/your-long-random-topic" > ntfy-url)
-   export LOCATION_BENCH_NTFY_FILE=$PWD/ntfy-url
-   ```
-4. Restart ReLocate.
+## 9. Check that it's working (optional)
+
+See [Checking that it's working](VERIFY.md). With Life360 on the phone, add `--verify life360` to `./setup.sh`.
 
 ## Settings
 
